@@ -1,108 +1,106 @@
 -- SERVIZI
 local Players = game:GetService("Players")
+local LogService = game:GetService("LogService")
 local player = Players.LocalPlayer
-local playerGui = player:WaitForChild("PlayerGui")
 
 -- VARIABILI DI STATO
-local state = 0 -- 0 = OFF, 1 = IN ASCOLTO, 2 = SPAMMING
-local capturedRemote = nil
-local capturedArgs = nil
+local state = "IDLE" -- IDLE, LEARNING, SPAMMING
+local targetRemote = nil
+local targetArgs = nil
 local oldNamecall = nil
 
--- FUNZIONE PER AGGIORNARE LA GUI
-local statusLabel, toggleButton
-
-local function updateUI(text, color)
-    if statusLabel then statusLabel.Text = text end
-    if toggleButton then toggleButton.BackgroundColor3 = color end
-end
-
--- FUNZIONE PER CREARE LA GUI
-local function createGUI()
-    local screenGui = Instance.new("ScreenGui")
-    screenGui.Name = "AutoConvertGUI"
-    screenGui.ResetOnSpawn = false
-    screenGui.Parent = playerGui
-
-    local frame = Instance.new("Frame")
-    frame.Size = UDim2.new(0, 220, 0, 120)
-    frame.Position = UDim2.new(0, 10, 0, 10)
-    frame.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
-    frame.BorderSizePixel = 0
-    frame.Parent = screenGui
-
-    toggleButton = Instance.new("TextButton")
-    toggleButton.Size = UDim2.new(0, 200, 0, 50)
-    toggleButton.Position = UDim2.new(0, 10, 0, 10)
-    toggleButton.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
-    toggleButton.Text = "1. CLICCA PER ASCOLTARE"
-    toggleButton.TextColor3 = Color3.fromRGB(255, 255, 255)
-    toggleButton.Font = Enum.Font.SourceSansBold
-    toggleButton.TextSize = 16
-    toggleButton.Parent = frame
-
-    statusLabel = Instance.new("TextLabel")
-    statusLabel.Size = UDim2.new(0, 200, 0, 40)
-    statusLabel.Position = UDim2.new(0, 10, 0, 70)
-    statusLabel.BackgroundTransparency = 1
-    statusLabel.Text = "Stato: DISATTIVATO"
-    statusLabel.TextColor3 = Color3.fromRGB(200, 200, 200)
-    statusLabel.Font = Enum.Font.SourceSans
-    statusLabel.TextSize = 14
-    statusLabel.TextWrapped = true
-    statusLabel.Parent = frame
-
-    -- LOGICA DEL PULSANTE
-    toggleButton.MouseButton1Click:Connect(function()
-        if state == 0 or state == 2 then
-            -- Passa allo stato di ascolto
-            state = 1
-            toggleButton.Text = "2. CLICCA 'GRANDE' NEL GIOCO"
-            toggleButton.BackgroundColor3 = Color3.fromRGB(255, 165, 0) -- Arancione
-            updateUI("In ascolto... Clicca UNA VOLTA il pacchetto da 25B nel gioco.", Color3.fromRGB(255, 165, 0))
-        else
-            -- Disattiva tutto
-            state = 0
-            toggleButton.Text = "1. CLICCA PER ASCOLTARE"
-            toggleButton.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
-            updateUI("Stato: DISATTIVATO", Color3.fromRGB(200, 50, 50))
-        end
-    end)
-end
-
--- CREIAMO LA GUI
-createGUI()
-
--- FUNZIONE PER INTERCETTARE L'INPUT (IL CUORE DELLO SCRIPT)
+-- FUNZIONE PER INTERCETTARE LE CHIAMATE AL SERVER
 local function setupHook()
     if oldNamecall then return end
-    
     oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
         local method = getnamecallmethod()
-        
-        -- Se siamo in ascolto e il gioco invia un comando al server (FireServer)
-        if state == 1 and method == "FireServer" then
-            -- Salviamo il "Remote" (lo script interno) e i parametri inviati
-            capturedRemote = self
-            capturedArgs = {...}
-            
-            -- Passiamo allo stato di SPAM
-            state = 2
-            updateUI("Remote Catturato! Spam in corso...", Color3.fromRGB(50, 200, 50))
-            toggleButton.Text = "SPAM ATTIVO (Clicca per fermare)"
-            
-            -- Avviamo il loop di acquisto
+        -- Se siamo in fase di apprendimento e il metodo è FireServer
+        if state == "LEARNING" and method == "FireServer" then
+            targetRemote = self
+            targetArgs = {...}
+            print("[AutoConvert] Remote Catturato: " .. tostring(self))
+            print("[AutoConvert] Argomenti: " .. tostring(#targetArgs))
+            -- Passa automaticamente alla fase di spam
+            state = "SPAMMING"
             task.spawn(function()
-                while state == 2 do
-                    capturedRemote:FireServer(unpack(capturedArgs))
-                    task.wait(0.15) -- Ritardo di 150ms per evitare di essere kickato per velocità
+                while state == "SPAMMING" do
+                    targetRemote:FireServer(unpack(targetArgs))
+                    task.wait(0.1) -- Ritardo per evitare kick per velocità
                 end
             end)
         end
-        
         return oldNamecall(self, ...)
     end)
 end
 
--- Avvia l'hook al caricamento dello script
+-- FUNZIONE PER ASCOLTARE LA CONSOLE
+local function setupLogListener()
+    LogService.MessageOut:Connect(function(message, messageType)
+        -- Se siamo in apprendimento, stampiamo i log per vedere cosa succede
+        if state == "LEARNING" then
+            print(string.format("[Console] %s: %s", tostring(messageType), tostring(message)))
+        end
+    end)
+end
+
+-- GUI SEMPLICE
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "AutoConvertGUI"
+screenGui.ResetOnSpawn = false
+screenGui.Parent = player:WaitForChild("PlayerGui")
+
+local frame = Instance.new("Frame")
+frame.Size = UDim2.new(0, 250, 0, 150)
+frame.Position = UDim2.new(0, 10, 0, 10)
+frame.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+frame.Parent = screenGui
+
+local btnLearn = Instance.new("TextButton")
+btnLearn.Size = UDim2.new(0, 230, 0, 40)
+btnLearn.Position = UDim2.new(0, 10, 0, 10)
+btnLearn.BackgroundColor3 = Color3.fromRGB(255, 165, 0)
+btnLearn.Text = "1. IMPARA (Clicca 1 volta nel gioco)"
+btnLearn.TextColor3 = Color3.fromRGB(255, 255, 255)
+btnLearn.Font = Enum.Font.SourceSansBold
+btnLearn.Parent = frame
+
+local btnStop = Instance.new("TextButton")
+btnStop.Size = UDim2.new(0, 230, 0, 40)
+btnStop.Position = UDim2.new(0, 10, 0, 60)
+btnStop.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
+btnStop.Text = "STOP"
+btnStop.TextColor3 = Color3.fromRGB(255, 255, 255)
+btnStop.Font = Enum.Font.SourceSansBold
+btnStop.Parent = frame
+
+local statusLabel = Instance.new("TextLabel")
+statusLabel.Size = UDim2.new(0, 230, 0, 30)
+statusLabel.Position = UDim2.new(0, 10, 0, 110)
+statusLabel.BackgroundTransparency = 1
+statusLabel.Text = "Stato: Inattivo"
+statusLabel.TextColor3 = Color3.fromRGB(200, 200, 200)
+statusLabel.Font = Enum.Font.SourceSans
+statusLabel.Parent = frame
+
+-- LOGICA DEI PULSANTI
+btnLearn.MouseButton1Click:Connect(function()
+    state = "LEARNING"
+    statusLabel.Text = "Stato: IN APPRENDIMENTO..."
+    btnLearn.BackgroundColor3 = Color3.fromRGB(255, 255, 0) -- Giallo
+    -- Resetta eventuali catture precedenti
+    targetRemote = nil
+    targetArgs = nil
+    print("[AutoConvert] In ascolto... Clicca ORA il pacchetto da 25B nel gioco.")
+end)
+
+btnStop.MouseButton1Click:Connect(function()
+    state = "IDLE"
+    statusLabel.Text = "Stato: Fermato"
+    btnLearn.BackgroundColor3 = Color3.fromRGB(255, 165, 0) -- Arancione
+    print("[AutoConvert] Spam interrotto.")
+end)
+
+-- AVVIO
 setupHook()
+setupLogListener()
+print("[AutoConvert] Script caricato. Clicca 'IMPARA' e poi acquista manualmente.")
