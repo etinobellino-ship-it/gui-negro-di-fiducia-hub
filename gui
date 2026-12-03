@@ -1,13 +1,21 @@
 -- SERVIZI
 local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
--- CONFIGURAZIONE
-local AUTO_CONVERT_ENABLED = false
-local CHECK_INTERVAL = 0.5 -- Controlla ogni 0.5 secondi
-local BUTTON_TEXT = "Grande" -- Testo del pulsante da cercare
+-- VARIABILI DI STATO
+local state = 0 -- 0 = OFF, 1 = IN ASCOLTO, 2 = SPAMMING
+local capturedRemote = nil
+local capturedArgs = nil
+local oldNamecall = nil
+
+-- FUNZIONE PER AGGIORNARE LA GUI
+local statusLabel, toggleButton
+
+local function updateUI(text, color)
+    if statusLabel then statusLabel.Text = text end
+    if toggleButton then toggleButton.BackgroundColor3 = color end
+end
 
 -- FUNZIONE PER CREARE LA GUI
 local function createGUI()
@@ -23,67 +31,78 @@ local function createGUI()
     frame.BorderSizePixel = 0
     frame.Parent = screenGui
 
-    local toggleButton = Instance.new("TextButton")
+    toggleButton = Instance.new("TextButton")
     toggleButton.Size = UDim2.new(0, 200, 0, 50)
     toggleButton.Position = UDim2.new(0, 10, 0, 10)
     toggleButton.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
-    toggleButton.Text = "Auto Convert: OFF"
+    toggleButton.Text = "1. CLICCA PER ASCOLTARE"
     toggleButton.TextColor3 = Color3.fromRGB(255, 255, 255)
     toggleButton.Font = Enum.Font.SourceSansBold
-    toggleButton.TextSize = 18
+    toggleButton.TextSize = 16
     toggleButton.Parent = frame
 
-    local statusLabel = Instance.new("TextLabel")
+    statusLabel = Instance.new("TextLabel")
     statusLabel.Size = UDim2.new(0, 200, 0, 40)
     statusLabel.Position = UDim2.new(0, 10, 0, 70)
     statusLabel.BackgroundTransparency = 1
-    statusLabel.Text = "Pronto."
+    statusLabel.Text = "Stato: DISATTIVATO"
     statusLabel.TextColor3 = Color3.fromRGB(200, 200, 200)
     statusLabel.Font = Enum.Font.SourceSans
     statusLabel.TextSize = 14
     statusLabel.TextWrapped = true
     statusLabel.Parent = frame
 
+    -- LOGICA DEL PULSANTE
     toggleButton.MouseButton1Click:Connect(function()
-        AUTO_CONVERT_ENABLED = not AUTO_CONVERT_ENABLED
-        if AUTO_CONVERT_ENABLED then
-            toggleButton.Text = "Auto Convert: ON"
-            toggleButton.BackgroundColor3 = Color3.fromRGB(50, 200, 50)
-            statusLabel.Text = "Auto convert attivo."
+        if state == 0 or state == 2 then
+            -- Passa allo stato di ascolto
+            state = 1
+            toggleButton.Text = "2. CLICCA 'GRANDE' NEL GIOCO"
+            toggleButton.BackgroundColor3 = Color3.fromRGB(255, 165, 0) -- Arancione
+            updateUI("In ascolto... Clicca UNA VOLTA il pacchetto da 25B nel gioco.", Color3.fromRGB(255, 165, 0))
         else
-            toggleButton.Text = "Auto Convert: OFF"
+            -- Disattiva tutto
+            state = 0
+            toggleButton.Text = "1. CLICCA PER ASCOLTARE"
             toggleButton.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
-            statusLabel.Text = "Auto convert disattivato."
+            updateUI("Stato: DISATTIVATO", Color3.fromRGB(200, 50, 50))
         end
     end)
-
-    return screenGui, statusLabel
 end
 
--- FUNZIONE PER TROVARE E CLICCARE IL PULSANTE "GRANDE"
-local function attemptPurchase()
-    -- Cerca il pulsante con testo "Grande" nella GUI del giocatore
-    for _, guiObject in ipairs(playerGui:GetDescendants()) do
-        if guiObject:IsA("TextButton") and guiObject.Text == BUTTON_TEXT then
-            guiObject:Click()
-            return true
+-- CREIAMO LA GUI
+createGUI()
+
+-- FUNZIONE PER INTERCETTARE L'INPUT (IL CUORE DELLO SCRIPT)
+local function setupHook()
+    if oldNamecall then return end
+    
+    oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
+        local method = getnamecallmethod()
+        
+        -- Se siamo in ascolto e il gioco invia un comando al server (FireServer)
+        if state == 1 and method == "FireServer" then
+            -- Salviamo il "Remote" (lo script interno) e i parametri inviati
+            capturedRemote = self
+            capturedArgs = {...}
+            
+            -- Passiamo allo stato di SPAM
+            state = 2
+            updateUI("Remote Catturato! Spam in corso...", Color3.fromRGB(50, 200, 50))
+            toggleButton.Text = "SPAM ATTIVO (Clicca per fermare)"
+            
+            -- Avviamo il loop di acquisto
+            task.spawn(function()
+                while state == 2 do
+                    capturedRemote:FireServer(unpack(capturedArgs))
+                    task.wait(0.15) -- Ritardo di 150ms per evitare di essere kickato per velocità
+                end
+            end)
         end
-    end
-    return false
+        
+        return oldNamecall(self, ...)
+    end)
 end
 
--- LOOP PRINCIPALE
-local screenGui, statusLabel = createGUI()
-
-RunService.Heartbeat:Connect(function()
-    if not AUTO_CONVERT_ENABLED then return end
-
-    local success = attemptPurchase()
-    if success then
-        statusLabel.Text = "Acquisto eseguito!"
-    else
-        statusLabel.Text = "Pulsante 'Grande' non trovato.\nAssicurati che il negozio sia aperto."
-    end
-
-    task.wait(CHECK_INTERVAL)
-end)
+-- Avvia l'hook al caricamento dello script
+setupHook()
