@@ -1,777 +1,95 @@
---========================================================--
---                 NEGRO HUB - FINAL FIX                  --
---========================================================--
+-- SERVIZI E VARIABILI GLOBALI
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
 
-local CoreGui = game:GetService("CoreGui")
-local TweenService = game:GetService("TweenService")
+-- CONFIGURAZIONE (MODIFICA QUI SE NECESSARIO)
+local AUTO_CONVERT_ENABLED = false
+local CONVERSION_INTERVAL = 1 -- secondi tra un tentativo e l'altro
+local PACKAGE_NAME = "25B" -- parte del nome del pacchetto da cercare
 
---========================================================--
--- CLEANUP COMPLETO
---========================================================--
+-- FUNZIONE PER CREARE LA GUI
+local function createGUI()
+    local screenGui = Instance.new("ScreenGui")
+    screenGui.Name = "AutoConvertGUI"
+    screenGui.ResetOnSpawn = false
+    screenGui.Parent = playerGui
 
-pcall(function()
-    for _, v in ipairs(CoreGui:GetChildren()) do
-        if v.Name == "NegroHubUltra"
-        or v.Name == "NegroHubIntro"
-        or v.Name == "NegroHub"
-        then
-            v:Destroy()
+    local frame = Instance.new("Frame")
+    frame.Size = UDim2.new(0, 200, 0, 100)
+    frame.Position = UDim2.new(0, 10, 0, 10)
+    frame.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+    frame.BorderSizePixel = 0
+    frame.Parent = screenGui
+
+    local toggleButton = Instance.new("TextButton")
+    toggleButton.Size = UDim2.new(0, 180, 0, 50)
+    toggleButton.Position = UDim2.new(0, 10, 0, 10)
+    toggleButton.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
+    toggleButton.Text = "Auto Convert: OFF"
+    toggleButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+    toggleButton.Font = Enum.Font.SourceSansBold
+    toggleButton.TextSize = 18
+    toggleButton.Parent = frame
+
+    local statusLabel = Instance.new("TextLabel")
+    statusLabel.Size = UDim2.new(0, 180, 0, 30)
+    statusLabel.Position = UDim2.new(0, 10, 0, 65)
+    statusLabel.BackgroundTransparency = 1
+    statusLabel.Text = "In attesa..."
+    statusLabel.TextColor3 = Color3.fromRGB(200, 200, 200)
+    statusLabel.Font = Enum.Font.SourceSans
+    statusLabel.TextSize = 14
+    statusLabel.Parent = frame
+
+    -- LOGICA DEL PULSANTE
+    toggleButton.MouseButton1Click:Connect(function()
+        AUTO_CONVERT_ENABLED = not AUTO_CONVERT_ENABLED
+        if AUTO_CONVERT_ENABLED then
+            toggleButton.Text = "Auto Convert: ON"
+            toggleButton.BackgroundColor3 = Color3.fromRGB(50, 200, 50)
+            statusLabel.Text = "Auto convert attivo."
+        else
+            toggleButton.Text = "Auto Convert: OFF"
+            toggleButton.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
+            statusLabel.Text = "Auto convert disattivato."
         end
-    end
-end)
-
---========================================================--
--- COLORI
---========================================================--
-
-local Pink = Color3.fromRGB(255, 0, 130)
-local Purple = Color3.fromRGB(145, 0, 255)
-local Blue = Color3.fromRGB(0, 190, 255)
-local Cyan = Color3.fromRGB(0, 255, 220)
-local Red = Color3.fromRGB(255, 45, 60)
-
-local White = Color3.fromRGB(245, 245, 255)
-local Gray = Color3.fromRGB(135, 135, 155)
-
---========================================================--
--- TWEEN
---========================================================--
-
-local function Tween(obj, time, props, style, direction)
-
-    local info = TweenInfo.new(
-        time,
-        style or Enum.EasingStyle.Quint,
-        direction or Enum.EasingDirection.Out
-    )
-
-    local t = TweenService:Create(obj, info, props)
-    t:Play()
-
-    return t
-end
-
---========================================================--
--- SCREEN GUI
--- IMPORTANTE:
--- QUESTA GUI NON HA NESSUNO SFONDO
---========================================================--
-
-local gui = Instance.new("ScreenGui")
-gui.Name = "NegroHubUltra"
-gui.IgnoreGuiInset = true
-gui.ResetOnSpawn = false
-gui.DisplayOrder = 999999
-gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-gui.Parent = CoreGui
-
---========================================================--
--- INTRO
---========================================================--
-
-local intro = Instance.new("Frame")
-intro.Name = "Intro"
-intro.Size = UDim2.fromScale(1, 1)
-intro.Position = UDim2.fromScale(0, 0)
-intro.BackgroundColor3 = Color3.fromRGB(2, 2, 7)
-intro.BorderSizePixel = 0
-intro.ZIndex = 1
-intro.Parent = gui
-
--- Gradient
-local introGradient = Instance.new("UIGradient")
-introGradient.Color = ColorSequence.new({
-    ColorSequenceKeypoint.new(0, Color3.fromRGB(2, 2, 8)),
-    ColorSequenceKeypoint.new(0.5, Color3.fromRGB(15, 3, 28)),
-    ColorSequenceKeypoint.new(1, Color3.fromRGB(2, 7, 18))
-})
-introGradient.Rotation = 35
-introGradient.Parent = intro
-
---========================================================--
--- GLOW
---========================================================--
-
-local glow = Instance.new("Frame")
-glow.AnchorPoint = Vector2.new(0.5, 0.5)
-glow.Position = UDim2.fromScale(0.5, 0.48)
-glow.Size = UDim2.fromScale(0.7, 0.4)
-glow.BackgroundColor3 = Purple
-glow.BackgroundTransparency = 0.94
-glow.BorderSizePixel = 0
-glow.ZIndex = 2
-glow.Parent = intro
-
-local glowCorner = Instance.new("UICorner")
-glowCorner.CornerRadius = UDim.new(1, 0)
-glowCorner.Parent = glow
-
---========================================================--
--- PARTICELLE
---========================================================--
-
-local particles = Instance.new("Folder")
-particles.Name = "Particles"
-particles.Parent = intro
-
-for i = 1, 45 do
-
-    local p = Instance.new("Frame")
-
-    local s = math.random(1, 4)
-
-    p.Size = UDim2.fromOffset(s, s)
-    p.Position = UDim2.fromScale(
-        math.random(),
-        math.random()
-    )
-
-    p.BackgroundColor3 = Color3.fromHSV(
-        math.random(),
-        0.8,
-        1
-    )
-
-    p.BackgroundTransparency =
-        math.random(40, 90) / 100
-
-    p.BorderSizePixel = 0
-    p.ZIndex = 3
-    p.Parent = particles
-
-    local c = Instance.new("UICorner")
-    c.CornerRadius = UDim.new(1, 0)
-    c.Parent = p
-
-    task.spawn(function()
-
-        while p.Parent do
-
-            local destination = UDim2.fromScale(
-                math.random(),
-                math.random()
-            )
-
-            Tween(
-                p,
-                math.random(3, 7),
-                {
-                    Position = destination
-                },
-                Enum.EasingStyle.Sine,
-                Enum.EasingDirection.InOut
-            )
-
-            task.wait(math.random(2, 5))
-        end
-
     end)
+
+    return screenGui, statusLabel
 end
 
---========================================================--
--- INTRO CONTAINER
---========================================================--
+-- FUNZIONE PER TROVARE E CLICCARE IL PULSANTE DI CONVERSIONE
+local function attemptConversion()
+    -- Cerca nella GUI del giocatore un pulsante che corrisponda al pacchetto
+    -- Questo è un esempio generico. Potrebbe essere necessario adattarlo.
+    for _, guiObject in ipairs(playerGui:GetDescendants()) do
+        if guiObject:IsA("TextButton") or guiObject:IsA("ImageButton") then
+            local text = guiObject.Text or ""
+            -- Cerca un pulsante che contenga "25B" o "Convert" o "Gem"
+            if string.find(text, PACKAGE_NAME, 1, true) or string.find(text, "Convert", 1, true) then
+                -- Esegue il click
+                guiObject:Click()
+                return true
+            end
+        end
+    end
+    return false
+end
 
-local introContainer = Instance.new("Frame")
-introContainer.AnchorPoint = Vector2.new(0.5, 0.5)
-introContainer.Position = UDim2.fromScale(0.5, 0.5)
-introContainer.Size = UDim2.fromScale(0.8, 0.4)
-introContainer.BackgroundTransparency = 1
-introContainer.ZIndex = 10
-introContainer.Parent = intro
+-- LOOP PRINCIPALE
+local screenGui, statusLabel = createGUI()
 
-local introScale = Instance.new("UIScale")
-introScale.Scale = 0.8
-introScale.Parent = introContainer
+RunService.Heartbeat:Connect(function()
+    if not AUTO_CONVERT_ENABLED then return end
 
---========================================================--
--- PRESENTAZIONE
---========================================================--
-
-local presentation = Instance.new("TextLabel")
-presentation.AnchorPoint = Vector2.new(0.5, 0)
-presentation.Position = UDim2.fromScale(0.5, 0.2)
-presentation.Size = UDim2.fromScale(0.95, 0.2)
-presentation.BackgroundTransparency = 1
-presentation.Text = "Negro di Fiducia presenta"
-presentation.TextColor3 = White
-presentation.TextScaled = true
-presentation.Font = Enum.Font.GothamBold
-presentation.TextTransparency = 1
-presentation.ZIndex = 20
-presentation.Parent = introContainer
-
-local presentationGradient = Instance.new("UIGradient")
-presentationGradient.Color = ColorSequence.new({
-    ColorSequenceKeypoint.new(0, Pink),
-    ColorSequenceKeypoint.new(0.5, Purple),
-    ColorSequenceKeypoint.new(1, Cyan)
-})
-presentationGradient.Parent = presentation
-
---========================================================--
--- LOADING TEXT
---========================================================--
-
-local loading = Instance.new("TextLabel")
-loading.AnchorPoint = Vector2.new(0.5, 0)
-loading.Position = UDim2.fromScale(0.5, 0.46)
-loading.Size = UDim2.fromScale(0.9, 0.08)
-loading.BackgroundTransparency = 1
-loading.Text = "LOADING SCRIPT FOR THIS GAME"
-loading.TextColor3 = Gray
-loading.TextScaled = true
-loading.Font = Enum.Font.GothamMedium
-loading.TextTransparency = 1
-loading.ZIndex = 20
-loading.Parent = introContainer
-
---========================================================--
--- BAR ESTERNA
---========================================================--
-
-local barBackground = Instance.new("Frame")
-barBackground.AnchorPoint = Vector2.new(0.5, 0)
-barBackground.Position = UDim2.fromScale(0.5, 0.59)
-barBackground.Size = UDim2.fromScale(0.65, 0.045)
-barBackground.BackgroundColor3 = Color3.fromRGB(28, 28, 42)
-barBackground.BorderSizePixel = 0
-barBackground.BackgroundTransparency = 1
-barBackground.ZIndex = 20
-barBackground.Parent = introContainer
-
-local barCorner = Instance.new("UICorner")
-barCorner.CornerRadius = UDim.new(1, 0)
-barCorner.Parent = barBackground
-
-local barStroke = Instance.new("UIStroke")
-barStroke.Thickness = 1
-barStroke.Color = Purple
-barStroke.Transparency = 0.25
-barStroke.Parent = barBackground
-
---========================================================--
--- PROGRESS
---========================================================--
-
-local progress = Instance.new("Frame")
-progress.Size = UDim2.fromScale(0, 1)
-progress.BackgroundColor3 = Purple
-progress.BorderSizePixel = 0
-progress.ZIndex = 21
-progress.Parent = barBackground
-
-local progressCorner = Instance.new("UICorner")
-progressCorner.CornerRadius = UDim.new(1, 0)
-progressCorner.Parent = progress
-
-local progressGradient = Instance.new("UIGradient")
-progressGradient.Color = ColorSequence.new({
-    ColorSequenceKeypoint.new(0, Pink),
-    ColorSequenceKeypoint.new(0.5, Purple),
-    ColorSequenceKeypoint.new(1, Cyan)
-})
-progressGradient.Parent = progress
-
---========================================================--
--- PERCENTUALE
---========================================================--
-
-local percent = Instance.new("TextLabel")
-percent.AnchorPoint = Vector2.new(0.5, 0)
-percent.Position = UDim2.fromScale(0.5, 0.67)
-percent.Size = UDim2.fromScale(0.25, 0.08)
-percent.BackgroundTransparency = 1
-percent.Text = "0%"
-percent.TextColor3 = White
-percent.TextScaled = true
-percent.Font = Enum.Font.GothamBold
-percent.TextTransparency = 1
-percent.ZIndex = 20
-percent.Parent = introContainer
-
---========================================================--
--- RGB INTRO
---========================================================--
-
-task.spawn(function()
-
-    while intro.Parent do
-
-        local t = os.clock()
-
-        presentationGradient.Offset =
-            Vector2.new(math.sin(t * 0.8) * 0.5, 0)
-
-        progressGradient.Offset =
-            Vector2.new(math.sin(t * 1.2) * 0.5, 0)
-
-        glow.BackgroundColor3 =
-            Color3.fromHSV(
-                (t * 0.08) % 1,
-                0.9,
-                1
-            )
-
-        task.wait()
+    local success = attemptConversion()
+    if success then
+        statusLabel.Text = "Conversione eseguita!"
+    else
+        statusLabel.Text = "Pulsante non trovato. Apri il negozio."
     end
 
+    task.wait(CONVERSION_INTERVAL)
 end)
-
---========================================================--
--- INTRO ENTRATA
---========================================================--
-
-Tween(
-    introScale,
-    1,
-    {Scale = 1}
-)
-
-Tween(
-    presentation,
-    0.8,
-    {TextTransparency = 0}
-)
-
-Tween(
-    loading,
-    0.8,
-    {TextTransparency = 0}
-)
-
-Tween(
-    barBackground,
-    0.8,
-    {BackgroundTransparency = 0.1}
-)
-
-Tween(
-    percent,
-    0.8,
-    {TextTransparency = 0}
-)
-
-task.wait(0.5)
-
---========================================================--
--- CARICAMENTO
---========================================================--
-
-for i = 0, 100 do
-
-    percent.Text = i .. "%"
-
-    Tween(
-        progress,
-        0.045,
-        {
-            Size = UDim2.fromScale(i / 100, 1)
-        },
-        Enum.EasingStyle.Linear
-    )
-
-    task.wait(0.03)
-end
-
-percent.Text = "100%"
-
-task.wait(0.5)
-
---========================================================--
--- IMPORTANTISSIMO:
--- DISTRUGGI COMPLETAMENTE L'INTRO
---========================================================--
-
-intro:Destroy()
-
---========================================================--
--- HUB
---
--- QUESTA PARTE NON HA ALCUN FRAME FULL SCREEN NERO
---========================================================--
-
-local hub = Instance.new("Frame")
-hub.Name = "Hub"
-hub.AnchorPoint = Vector2.new(0.5, 0.5)
-hub.Position = UDim2.fromScale(0.5, 0.5)
-hub.Size = UDim2.fromScale(0.01, 0.01)
-hub.BackgroundColor3 = Color3.fromRGB(10, 10, 18)
-hub.BackgroundTransparency = 0.05
-hub.BorderSizePixel = 0
-hub.ZIndex = 100
-hub.Parent = gui
-
-local hubCorner = Instance.new("UICorner")
-hubCorner.CornerRadius = UDim.new(0, 20)
-hubCorner.Parent = hub
-
-local hubStroke = Instance.new("UIStroke")
-hubStroke.Thickness = 2
-hubStroke.Transparency = 0.1
-hubStroke.Parent = hub
-
-local hubGradient = Instance.new("UIGradient")
-hubGradient.Color = ColorSequence.new({
-    ColorSequenceKeypoint.new(0, Color3.fromRGB(25, 8, 38)),
-    ColorSequenceKeypoint.new(0.5, Color3.fromRGB(8, 12, 25)),
-    ColorSequenceKeypoint.new(1, Color3.fromRGB(22, 5, 27))
-})
-hubGradient.Rotation = 45
-hubGradient.Parent = hub
-
---========================================================--
--- HEADER
---========================================================--
-
-local header = Instance.new("Frame")
-header.Position = UDim2.fromScale(0.035, 0.035)
-header.Size = UDim2.fromScale(0.93, 0.18)
-header.BackgroundColor3 = Color3.fromRGB(17, 17, 28)
-header.BackgroundTransparency = 0.1
-header.BorderSizePixel = 0
-header.ZIndex = 110
-header.Parent = hub
-
-local headerCorner = Instance.new("UICorner")
-headerCorner.CornerRadius = UDim.new(0, 14)
-headerCorner.Parent = header
-
---========================================================--
--- HUB TITLE
---========================================================--
-
-local hubTitle = Instance.new("TextLabel")
-hubTitle.Position = UDim2.fromScale(0.05, 0.1)
-hubTitle.Size = UDim2.fromScale(0.68, 0.5)
-hubTitle.BackgroundTransparency = 1
-hubTitle.Text = "NEGRO HUB"
-hubTitle.TextColor3 = White
-hubTitle.TextScaled = true
-hubTitle.Font = Enum.Font.GothamBlack
-hubTitle.TextXAlignment = Enum.TextXAlignment.Left
-hubTitle.ZIndex = 115
-hubTitle.Parent = header
-
-local hubTitleGradient = Instance.new("UIGradient")
-hubTitleGradient.Color = ColorSequence.new({
-    ColorSequenceKeypoint.new(0, Pink),
-    ColorSequenceKeypoint.new(0.5, Purple),
-    ColorSequenceKeypoint.new(1, Blue)
-})
-hubTitleGradient.Parent = hubTitle
-
-local subtitle = Instance.new("TextLabel")
-subtitle.Position = UDim2.fromScale(0.052, 0.61)
-subtitle.Size = UDim2.fromScale(0.6, 0.25)
-subtitle.BackgroundTransparency = 1
-subtitle.Text = "Premium Script Hub"
-subtitle.TextColor3 = Gray
-subtitle.TextScaled = true
-subtitle.Font = Enum.Font.GothamMedium
-subtitle.TextXAlignment = Enum.TextXAlignment.Left
-subtitle.ZIndex = 115
-subtitle.Parent = header
-
---========================================================--
--- X ROSSA
---========================================================--
-
-local close = Instance.new("TextButton")
-close.AnchorPoint = Vector2.new(1, 0.5)
-close.Position = UDim2.fromScale(0.97, 0.5)
-close.Size = UDim2.fromScale(0.075, 0.58)
-close.BackgroundColor3 = Red
-close.BorderSizePixel = 0
-close.Text = "×"
-close.TextColor3 = White
-close.TextScaled = true
-close.Font = Enum.Font.GothamBold
-close.AutoButtonColor = false
-close.ZIndex = 120
-close.Parent = header
-
-local closeCorner = Instance.new("UICorner")
-closeCorner.CornerRadius = UDim.new(0, 10)
-closeCorner.Parent = close
-
-local closeStroke = Instance.new("UIStroke")
-closeStroke.Color = Color3.fromRGB(255, 120, 130)
-closeStroke.Thickness = 1
-closeStroke.Parent = close
-
---========================================================--
--- CONTENT
---========================================================--
-
-local content = Instance.new("Frame")
-content.Position = UDim2.fromScale(0.035, 0.245)
-content.Size = UDim2.fromScale(0.93, 0.71)
-content.BackgroundColor3 = Color3.fromRGB(5, 5, 11)
-content.BackgroundTransparency = 0.08
-content.BorderSizePixel = 0
-content.ZIndex = 110
-content.Parent = hub
-
-local contentCorner = Instance.new("UICorner")
-contentCorner.CornerRadius = UDim.new(0, 14)
-contentCorner.Parent = content
-
-local welcome = Instance.new("TextLabel")
-welcome.Position = UDim2.fromScale(0.06, 0.12)
-welcome.Size = UDim2.fromScale(0.88, 0.17)
-welcome.BackgroundTransparency = 1
-welcome.Text = "WELCOME"
-welcome.TextColor3 = White
-welcome.TextScaled = true
-welcome.Font = Enum.Font.GothamBlack
-welcome.ZIndex = 115
-welcome.Parent = content
-
-local welcomeGradient = Instance.new("UIGradient")
-welcomeGradient.Color = ColorSequence.new({
-    ColorSequenceKeypoint.new(0, Pink),
-    ColorSequenceKeypoint.new(0.5, Purple),
-    ColorSequenceKeypoint.new(1, Cyan)
-})
-welcomeGradient.Parent = welcome
-
-local description = Instance.new("TextLabel")
-description.Position = UDim2.fromScale(0.08, 0.34)
-description.Size = UDim2.fromScale(0.84, 0.12)
-description.BackgroundTransparency = 1
-description.Text = "NEGRO HUB IS READY"
-description.TextColor3 = Gray
-description.TextScaled = true
-description.Font = Enum.Font.GothamMedium
-description.ZIndex = 115
-description.Parent = content
-
---========================================================--
--- ONLINE
---========================================================--
-
-local status = Instance.new("Frame")
-status.AnchorPoint = Vector2.new(0.5, 0)
-status.Position = UDim2.fromScale(0.5, 0.56)
-status.Size = UDim2.fromScale(0.42, 0.13)
-status.BackgroundColor3 = Color3.fromRGB(7, 38, 28)
-status.BorderSizePixel = 0
-status.ZIndex = 115
-status.Parent = content
-
-local statusCorner = Instance.new("UICorner")
-statusCorner.CornerRadius = UDim.new(1, 0)
-statusCorner.Parent = status
-
-local dot = Instance.new("Frame")
-dot.AnchorPoint = Vector2.new(0, 0.5)
-dot.Position = UDim2.fromScale(0.12, 0.5)
-dot.Size = UDim2.fromScale(0.08, 0.3)
-dot.BackgroundColor3 = Color3.fromRGB(0, 255, 150)
-dot.BorderSizePixel = 0
-dot.ZIndex = 120
-dot.Parent = status
-
-local dotCorner = Instance.new("UICorner")
-dotCorner.CornerRadius = UDim.new(1, 0)
-dotCorner.Parent = dot
-
-local online = Instance.new("TextLabel")
-online.Position = UDim2.fromScale(0.25, 0)
-online.Size = UDim2.fromScale(0.65, 1)
-online.BackgroundTransparency = 1
-online.Text = "ONLINE"
-online.TextColor3 = Color3.fromRGB(0, 255, 170)
-online.TextScaled = true
-online.Font = Enum.Font.GothamBold
-online.ZIndex = 120
-online.Parent = status
-
---========================================================--
--- CERCHIO RIAPRI
---========================================================--
-
-local reopen = Instance.new("TextButton")
-reopen.Name = "Reopen"
-reopen.AnchorPoint = Vector2.new(0.5, 0)
-reopen.Position = UDim2.fromScale(0.5, 0.025)
-reopen.Size = UDim2.fromOffset(58, 58)
-reopen.BackgroundColor3 = Color3.fromRGB(9, 9, 17)
-reopen.BorderSizePixel = 0
-reopen.Text = "N"
-reopen.TextColor3 = White
-reopen.TextScaled = true
-reopen.Font = Enum.Font.GothamBlack
-reopen.AutoButtonColor = false
-reopen.Visible = false
-reopen.ZIndex = 300
-reopen.Parent = gui
-
-local reopenCorner = Instance.new("UICorner")
-reopenCorner.CornerRadius = UDim.new(1, 0)
-reopenCorner.Parent = reopen
-
-local reopenStroke = Instance.new("UIStroke")
-reopenStroke.Thickness = 2
-reopenStroke.Parent = reopen
-
---========================================================--
--- RGB
---========================================================--
-
-task.spawn(function()
-
-    while gui.Parent do
-
-        local t = os.clock()
-
-        hubStroke.Color =
-            Color3.fromHSV(
-                (t * 0.08) % 1,
-                0.9,
-                1
-            )
-
-        reopenStroke.Color =
-            Color3.fromHSV(
-                (t * 0.15) % 1,
-                0.9,
-                1
-            )
-
-        hubTitleGradient.Offset =
-            Vector2.new(
-                math.sin(t * 0.8) * 0.5,
-                0
-            )
-
-        welcomeGradient.Offset =
-            Vector2.new(
-                math.sin(t * 0.9) * 0.5,
-                0
-            )
-
-        task.wait()
-    end
-
-end)
-
---========================================================--
--- HUB ENTRATA
---========================================================--
-
-Tween(
-    hub,
-    0.75,
-    {
-        Size = UDim2.fromScale(0.58, 0.62)
-    },
-    Enum.EasingStyle.Back
-)
-
---========================================================--
--- CHIUDI
---========================================================--
-
-local function closeHub()
-
-    local t = Tween(
-        hub,
-        0.45,
-        {
-            Size = UDim2.fromScale(0.01, 0.01)
-        },
-        Enum.EasingStyle.Back,
-        Enum.EasingDirection.In
-    )
-
-    t.Completed:Wait()
-
-    -- NASCONDE SOLAMENTE L'HUB
-    hub.Visible = false
-
-    -- NESSUNO SFONDO VIENE CREATO
-    reopen.Visible = true
-    reopen.Size = UDim2.fromOffset(0, 0)
-
-    Tween(
-        reopen,
-        0.45,
-        {
-            Size = UDim2.fromOffset(58, 58)
-        },
-        Enum.EasingStyle.Back
-    )
-end
-
---========================================================--
--- RIAPRI
---========================================================--
-
-local function openHub()
-
-    Tween(
-        reopen,
-        0.25,
-        {
-            Size = UDim2.fromOffset(0, 0)
-        },
-        Enum.EasingStyle.Back,
-        Enum.EasingDirection.In
-    )
-
-    task.wait(0.25)
-
-    reopen.Visible = false
-    hub.Visible = true
-    hub.Size = UDim2.fromScale(0.01, 0.01)
-
-    Tween(
-        hub,
-        0.65,
-        {
-            Size = UDim2.fromScale(0.58, 0.62)
-        },
-        Enum.EasingStyle.Back
-    )
-end
-
---========================================================--
--- HOVER X
---========================================================--
-
-close.MouseEnter:Connect(function()
-
-    Tween(
-        close,
-        0.15,
-        {
-            BackgroundColor3 = Color3.fromRGB(255, 25, 50),
-            Size = UDim2.fromScale(0.085, 0.65)
-        }
-    )
-
-end)
-
-close.MouseLeave:Connect(function()
-
-    Tween(
-        close,
-        0.15,
-        {
-            BackgroundColor3 = Red,
-            Size = UDim2.fromScale(0.075, 0.58)
-        }
-    )
-
-end)
-
---========================================================--
--- CLICK
---========================================================--
-
-close.MouseButton1Click:Connect(closeHub)
-reopen.MouseButton1Click:Connect(openHub)
-
-print("NEGRO HUB: LOADED SUCCESSFULLY")
