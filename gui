@@ -1,13 +1,13 @@
--- SERVIZI E VARIABILI GLOBALI
+-- SERVIZI
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
--- CONFIGURAZIONE (MODIFICA QUI SE NECESSARIO)
+-- CONFIGURAZIONE
 local AUTO_CONVERT_ENABLED = false
-local CONVERSION_INTERVAL = 1 -- secondi tra un tentativo e l'altro
-local PACKAGE_NAME = "25B" -- parte del nome del pacchetto da cercare
+local CHECK_INTERVAL = 0.5 -- Controlla ogni 0.5 secondi
+local BUTTON_TEXT = "Grande" -- Testo del pulsante da cercare
 
 -- FUNZIONE PER CREARE LA GUI
 local function createGUI()
@@ -17,14 +17,14 @@ local function createGUI()
     screenGui.Parent = playerGui
 
     local frame = Instance.new("Frame")
-    frame.Size = UDim2.new(0, 200, 0, 100)
+    frame.Size = UDim2.new(0, 220, 0, 120)
     frame.Position = UDim2.new(0, 10, 0, 10)
     frame.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
     frame.BorderSizePixel = 0
     frame.Parent = screenGui
 
     local toggleButton = Instance.new("TextButton")
-    toggleButton.Size = UDim2.new(0, 180, 0, 50)
+    toggleButton.Size = UDim2.new(0, 200, 0, 50)
     toggleButton.Position = UDim2.new(0, 10, 0, 10)
     toggleButton.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
     toggleButton.Text = "Auto Convert: OFF"
@@ -34,16 +34,16 @@ local function createGUI()
     toggleButton.Parent = frame
 
     local statusLabel = Instance.new("TextLabel")
-    statusLabel.Size = UDim2.new(0, 180, 0, 30)
-    statusLabel.Position = UDim2.new(0, 10, 0, 65)
+    statusLabel.Size = UDim2.new(0, 200, 0, 40)
+    statusLabel.Position = UDim2.new(0, 10, 0, 70)
     statusLabel.BackgroundTransparency = 1
-    statusLabel.Text = "In attesa..."
+    statusLabel.Text = "Pronto."
     statusLabel.TextColor3 = Color3.fromRGB(200, 200, 200)
     statusLabel.Font = Enum.Font.SourceSans
     statusLabel.TextSize = 14
+    statusLabel.TextWrapped = true
     statusLabel.Parent = frame
 
-    -- LOGICA DEL PULSANTE
     toggleButton.MouseButton1Click:Connect(function()
         AUTO_CONVERT_ENABLED = not AUTO_CONVERT_ENABLED
         if AUTO_CONVERT_ENABLED then
@@ -60,19 +60,13 @@ local function createGUI()
     return screenGui, statusLabel
 end
 
--- FUNZIONE PER TROVARE E CLICCARE IL PULSANTE DI CONVERSIONE
-local function attemptConversion()
-    -- Cerca nella GUI del giocatore un pulsante che corrisponda al pacchetto
-    -- Questo è un esempio generico. Potrebbe essere necessario adattarlo.
+-- FUNZIONE PER TROVARE E CLICCARE IL PULSANTE "GRANDE"
+local function attemptPurchase()
+    -- Cerca il pulsante con testo "Grande" nella GUI del giocatore
     for _, guiObject in ipairs(playerGui:GetDescendants()) do
-        if guiObject:IsA("TextButton") or guiObject:IsA("ImageButton") then
-            local text = guiObject.Text or ""
-            -- Cerca un pulsante che contenga "25B" o "Convert" o "Gem"
-            if string.find(text, PACKAGE_NAME, 1, true) or string.find(text, "Convert", 1, true) then
-                -- Esegue il click
-                guiObject:Click()
-                return true
-            end
+        if guiObject:IsA("TextButton") and guiObject.Text == BUTTON_TEXT then
+            guiObject:Click()
+            return true
         end
     end
     return false
@@ -84,12 +78,12 @@ local screenGui, statusLabel = createGUI()
 RunService.Heartbeat:Connect(function()
     if not AUTO_CONVERT_ENABLED then return end
 
-    local success = attemptConversion()
+    local success = attemptPurchase()
     if success then
-        statusLabel.Text = "Conversione eseguita!"
+        statusLabel.Text = "Acquisto eseguito!"
     else
-        statusLabel.Text = "Pulsante non trovato. Apri il negozio."
+        statusLabel.Text = "Pulsante 'Grande' non trovato.\nAssicurati che il negozio sia aperto."
     end
 
-    task.wait(CONVERSION_INTERVAL)
+    task.wait(CHECK_INTERVAL)
 end)
