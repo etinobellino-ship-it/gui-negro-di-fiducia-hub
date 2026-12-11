@@ -1,501 +1,735 @@
-
 --[[
-    OMNIA AI - BIG BOY EDITION
-    Version 1.0
-    For your own Roblox Studio experience.
-    
-    Includes:
-    - Object Explorer
-    - Property Inspector
-    - AI local command assistant
-    - Command Console
-    - Lua Script Lab
-    - Search
+    OMNIA AI - BIG BOY EDITION v2.0 (SAFE BUILD)
+    ------------------------------------------------------------
+    This is a LocalScript for an experience you own or are authorized
+    to develop. Put it in StarterPlayer > StarterPlayerScripts.
+
+    Included:
+      * Dark OMNIA GUI with Explorer and Property Inspector
+      * Chat with local help and a word-puzzle helper
+      * Small built-in script-template generator
+      * Lua-like editor with an EXECUTE button
+      * Safe mini-runner for a deliberately limited Lua subset
+      * Optional RemoteFunction hook for a server-side AI backend
+
+    IMPORTANT LIMITS:
+      * This is NOT an executor for public games or third-party experiences.
+      * EXECUTE runs only the safe subset documented in the GUI. It does
+        not run arbitrary pasted Luau, loadstring, external scripts,
+        exploit APIs, or code that modifies another developer's game.
+      * A real general-purpose AI needs a server-side backend. The client
+        must never contain a private AI API key. See AI_REMOTE_NAME below.
 ]]
 
 local Players = game:GetService("Players")
-local UIS = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local Player = Players.LocalPlayer
-local PlayerGui = Player:WaitForChild("PlayerGui")
+local LocalPlayer = Players.LocalPlayer
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
 
-local old = PlayerGui:FindFirstChild("OMNIA_AI")
-if old then old:Destroy() end
+-- Optional: create this RemoteFunction in YOUR OWN experience and handle it
+-- with a secure server script connected to your own AI backend.
+-- Expected response: string, or { answer = "...", code = "..." }.
+local AI_REMOTE_NAME = "OMNIA_AI_Request"
+local AI_TIMEOUT_SECONDS = 20
 
-local Purple = Color3.fromRGB(137, 82, 255)
-local Background = Color3.fromRGB(13, 14, 23)
-local Panel = Color3.fromRGB(23, 24, 37)
-local TextColor = Color3.fromRGB(240, 240, 255)
-local Muted = Color3.fromRGB(150, 150, 175)
+local oldGui = PlayerGui:FindFirstChild("OMNIA_AI")
+if oldGui then oldGui:Destroy() end
 
-local Screen = Instance.new("ScreenGui")
-Screen.Name = "OMNIA_AI"
-Screen.ResetOnSpawn = false
-Screen.IgnoreGuiInset = true
-Screen.Parent = PlayerGui
+local C = {
+    bg = Color3.fromRGB(10, 11, 18),
+    panel = Color3.fromRGB(20, 22, 34),
+    panel2 = Color3.fromRGB(27, 29, 45),
+    purple = Color3.fromRGB(145, 92, 255),
+    purpleDark = Color3.fromRGB(74, 48, 126),
+    text = Color3.fromRGB(241, 240, 255),
+    muted = Color3.fromRGB(155, 157, 181),
+    green = Color3.fromRGB(100, 235, 160),
+    red = Color3.fromRGB(255, 115, 125),
+    blue = Color3.fromRGB(140, 190, 255),
+}
 
-local function create(class, props, parent)
-    local obj = Instance.new(class)
-    for k, v in pairs(props) do
-        obj[k] = v
+local function create(className, properties, parent)
+    local object = Instance.new(className)
+    for key, value in pairs(properties or {}) do
+        object[key] = value
     end
-    obj.Parent = parent
-    return obj
+    object.Parent = parent
+    return object
 end
 
-local function corner(obj, radius)
-    create("UICorner", {
-        CornerRadius = UDim.new(0, radius or 8)
-    }, obj)
+local function addCorner(object, radius)
+    create("UICorner", { CornerRadius = UDim.new(0, radius or 8) }, object)
 end
 
-local function stroke(obj, color)
+local function addStroke(object, color, transparency)
     create("UIStroke", {
-        Color = color or Purple,
+        Color = color or C.purple,
         Thickness = 1,
-        Transparency = 0.45
-    }, obj)
+        Transparency = transparency or 0.45,
+    }, object)
 end
 
-local function label(parent, text, size, pos, dimensions)
+local function addLabel(parent, text, size, position, dimensions, color)
     return create("TextLabel", {
         BackgroundTransparency = 1,
-        Text = text,
-        TextColor3 = TextColor,
-        TextSize = size,
-        Font = Enum.Font.GothamMedium,
-        Position = pos,
+        Text = text or "",
+        TextColor3 = color or C.text,
+        TextSize = size or 12,
+        Font = Enum.Font.Gotham,
+        Position = position,
         Size = dimensions,
         TextXAlignment = Enum.TextXAlignment.Left,
-        TextYAlignment = Enum.TextYAlignment.Center
+        TextYAlignment = Enum.TextYAlignment.Center,
+        TextWrapped = true,
     }, parent)
 end
 
-local function button(parent, text, pos, dimensions)
-    local b = create("TextButton", {
-        BackgroundColor3 = Panel,
+local function addButton(parent, text, position, dimensions, accent)
+    local button = create("TextButton", {
+        BackgroundColor3 = accent and C.purpleDark or C.panel2,
         Text = text,
-        TextColor3 = TextColor,
-        TextSize = 13,
+        TextColor3 = C.text,
+        TextSize = 12,
         Font = Enum.Font.GothamBold,
-        Position = pos,
+        Position = position,
         Size = dimensions,
-        AutoButtonColor = true
+        AutoButtonColor = true,
+        BorderSizePixel = 0,
     }, parent)
-    corner(b, 7)
-    return b
+    addCorner(button, 7)
+    if accent then addStroke(button, C.purple, 0.55) end
+    return button
 end
 
--- MAIN WINDOW
+local function clearGuiChildren(container, keepLayouts)
+    for _, child in ipairs(container:GetChildren()) do
+        if keepLayouts and (child:IsA("UIListLayout") or child:IsA("UIPadding")) then
+            -- Keep layout objects.
+        else
+            child:Destroy()
+        end
+    end
+end
+
+-- Main GUI -------------------------------------------------------
+local Screen = create("ScreenGui", {
+    Name = "OMNIA_AI",
+    ResetOnSpawn = false,
+    IgnoreGuiInset = true,
+    ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+}, PlayerGui)
 
 local Main = create("Frame", {
     Name = "Main",
-    Size = UDim2.new(0.94, 0, 0.91, 0),
-    Position = UDim2.new(0.03, 0, 0.045, 0),
-    BackgroundColor3 = Background,
-    BorderSizePixel = 0
+    AnchorPoint = Vector2.new(0.5, 0.5),
+    Position = UDim2.fromScale(0.5, 0.5),
+    Size = UDim2.fromScale(0.96, 0.91),
+    BackgroundColor3 = C.bg,
+    BorderSizePixel = 0,
 }, Screen)
-
-corner(Main, 14)
-stroke(Main, Purple)
-
--- HEADER
+addCorner(Main, 14)
+addStroke(Main, C.purple, 0.25)
 
 local Header = create("Frame", {
-    Size = UDim2.new(1, 0, 0, 55),
-    BackgroundColor3 = Panel,
-    BorderSizePixel = 0
+    Name = "Header",
+    Size = UDim2.new(1, 0, 0, 52),
+    BackgroundColor3 = C.panel,
+    BorderSizePixel = 0,
 }, Main)
+addCorner(Header, 12)
 
-corner(Header, 12)
+addLabel(Header, "✦ OMNIA AI", 21, UDim2.new(0, 16, 0, 0), UDim2.new(0, 170, 1, 0))
+addLabel(Header, "SMART ASSISTANT  •  SCRIPT LAB", 10,
+    UDim2.new(0, 176, 0, 0), UDim2.new(0, 240, 1, 0), C.muted)
 
-label(Header, "✦ OMNIA AI", 22,
-    UDim2.new(0, 18, 0, 0),
-    UDim2.new(0, 180, 1, 0))
+local Status = addLabel(Header, "● LOCAL MODE", 10,
+    UDim2.new(1, -245, 0, 0), UDim2.new(0, 130, 1, 0), C.green)
 
-label(Header, "ULTIMATE DEVELOPMENT CENTER",
-    10, UDim2.new(0, 190, 0, 0),
-    UDim2.new(0, 240, 1, 0))
-
-local Status = label(Header, "● SYSTEM ONLINE",
-    11, UDim2.new(1, -245, 0, 0),
-    UDim2.new(0, 125, 1, 0))
-Status.TextColor3 = Color3.fromRGB(100, 255, 160)
-
-local Minimize = button(Header, "—",
-    UDim2.new(1, -105, 0, 10),
-    UDim2.new(0, 38, 0, 34))
-
-local Close = button(Header, "X",
-    UDim2.new(1, -55, 0, 10),
-    UDim2.new(0, 38, 0, 34))
-
+local Minimize = addButton(Header, "—", UDim2.new(1, -98, 0, 9), UDim2.new(0, 36, 0, 34))
+local Close = addButton(Header, "×", UDim2.new(1, -52, 0, 9), UDim2.new(0, 36, 0, 34))
 local minimized = false
-
 Minimize.MouseButton1Click:Connect(function()
     minimized = not minimized
-    Main.Size = minimized
-        and UDim2.new(0.94, 0, 0, 55)
-        or UDim2.new(0.94, 0, 0.91, 0)
+    Main:TweenSize(
+        minimized and UDim2.fromScale(0.96, 0) + UDim2.fromOffset(0, 52)
+            or UDim2.fromScale(0.96, 0.91),
+        Enum.EasingDirection.Out, Enum.EasingStyle.Quad, 0.18, true
+    )
+    for _, child in ipairs(Main:GetChildren()) do
+        if child ~= Header then child.Visible = not minimized end
+    end
 end)
+Close.MouseButton1Click:Connect(function() Screen:Destroy() end)
 
-Close.MouseButton1Click:Connect(function()
-    Screen.Enabled = false
-end)
-
--- PANEL CREATION
-
-local function panel(name, x, width)
-    local p = create("Frame", {
+-- Main columns ---------------------------------------------------
+local function makePanel(name, x, width)
+    local panel = create("Frame", {
         Name = name,
-        Position = UDim2.new(x, 0, 0, 65),
-        Size = UDim2.new(width, -8, 1, -75),
-        BackgroundColor3 = Panel,
-        BorderSizePixel = 0
+        Position = UDim2.new(x, 0, 0, 61),
+        Size = UDim2.new(width, -7, 1, -70),
+        BackgroundColor3 = C.panel,
+        BorderSizePixel = 0,
     }, Main)
-    corner(p, 10)
-    return p
+    addCorner(panel, 10)
+    return panel
 end
 
-local Explorer = panel("Explorer", 0, 0.22)
-local Center = panel("Center", 0.22, 0.53)
-local Inspector = panel("Inspector", 0.75, 0.25)
+local Explorer = makePanel("Explorer", 0, 0.215)
+local Center = makePanel("Center", 0.215, 0.535)
+local Inspector = makePanel("Inspector", 0.75, 0.25)
 
--- EXPLORER
-
-label(Explorer, "DEX STYLE EXPLORER", 13,
-    UDim2.new(0, 12, 0, 8),
-    UDim2.new(1, -20, 0, 30))
-
+-- Explorer -------------------------------------------------------
+addLabel(Explorer, "OBJECT EXPLORER", 12, UDim2.new(0, 11, 0, 7), UDim2.new(1, -20, 0, 25))
 local Search = create("TextBox", {
-    Position = UDim2.new(0, 10, 0, 45),
-    Size = UDim2.new(1, -20, 0, 32),
-    BackgroundColor3 = Background,
-    TextColor3 = TextColor,
-    PlaceholderText = "Search instances...",
-    PlaceholderColor3 = Muted,
+    Position = UDim2.new(0, 9, 0, 38),
+    Size = UDim2.new(1, -18, 0, 31),
+    BackgroundColor3 = C.bg,
+    TextColor3 = C.text,
+    PlaceholderText = "Search objects...",
+    PlaceholderColor3 = C.muted,
     Text = "",
-    TextSize = 12,
+    TextSize = 11,
     Font = Enum.Font.Gotham,
-    ClearTextOnFocus = false
+    ClearTextOnFocus = false,
+    BorderSizePixel = 0,
 }, Explorer)
-corner(Search, 6)
+addCorner(Search, 6)
 
 local Tree = create("ScrollingFrame", {
-    Position = UDim2.new(0, 8, 0, 87),
-    Size = UDim2.new(1, -16, 1, -96),
+    Position = UDim2.new(0, 7, 0, 78),
+    Size = UDim2.new(1, -14, 1, -86),
     BackgroundTransparency = 1,
     BorderSizePixel = 0,
     ScrollBarThickness = 4,
-    CanvasSize = UDim2.new(0, 0, 0, 0)
+    CanvasSize = UDim2.new(0, 0, 0, 0),
 }, Explorer)
-
 local TreeLayout = create("UIListLayout", {
     Padding = UDim.new(0, 3),
-    SortOrder = Enum.SortOrder.LayoutOrder
+    SortOrder = Enum.SortOrder.LayoutOrder,
 }, Tree)
 
 local selectedObject = nil
+local refreshExplorer
 
--- INSPECTOR
-
-label(Inspector, "PROPERTY INSPECTOR", 13,
-    UDim2.new(0, 12, 0, 8),
-    UDim2.new(1, -20, 0, 30))
-
-local ObjectName = label(Inspector, "No object selected", 12,
-    UDim2.new(0, 12, 0, 45),
-    UDim2.new(1, -20, 0, 35))
-
+-- Inspector ------------------------------------------------------
+addLabel(Inspector, "PROPERTY INSPECTOR", 12,
+    UDim2.new(0, 11, 0, 7), UDim2.new(1, -20, 0, 25))
+local ObjectName = addLabel(Inspector, "No object selected", 11,
+    UDim2.new(0, 11, 0, 38), UDim2.new(1, -20, 0, 35), C.blue)
 local Properties = create("ScrollingFrame", {
-    Position = UDim2.new(0, 10, 0, 85),
-    Size = UDim2.new(1, -20, 1, -95),
+    Position = UDim2.new(0, 8, 0, 78),
+    Size = UDim2.new(1, -16, 1, -86),
     BackgroundTransparency = 1,
     BorderSizePixel = 0,
-    ScrollBarThickness = 4
+    ScrollBarThickness = 4,
+    CanvasSize = UDim2.new(0, 0, 0, 0),
 }, Inspector)
-
 local PropLayout = create("UIListLayout", {
-    Padding = UDim.new(0, 5)
+    Padding = UDim.new(0, 4),
+    SortOrder = Enum.SortOrder.LayoutOrder,
 }, Properties)
 
-local function inspect(obj)
-    selectedObject = obj
-    ObjectName.Text = obj.Name .. "  [" .. obj.ClassName .. "]"
+local function inspect(object)
+    if not object or not object.Parent then return end
+    selectedObject = object
+    ObjectName.Text = object.Name .. "  [" .. object.ClassName .. "]"
+    clearGuiChildren(Properties, true)
 
-    for _, child in ipairs(Properties:GetChildren()) do
-        if child:IsA("TextLabel") then
-            child:Destroy()
+    local propertyNames = { "Name", "ClassName", "Archivable" }
+    if object:IsA("BasePart") then
+        table.insert(propertyNames, "Position")
+        table.insert(propertyNames, "Size")
+        table.insert(propertyNames, "Anchored")
+        table.insert(propertyNames, "Transparency")
+        table.insert(propertyNames, "CanCollide")
+        table.insert(propertyNames, "Material")
+    elseif object:IsA("Model") then
+        table.insert(propertyNames, "PrimaryPart")
+    elseif object:IsA("GuiObject") then
+        table.insert(propertyNames, "Visible")
+        table.insert(propertyNames, "Size")
+        table.insert(propertyNames, "Position")
+    end
+
+    for _, propertyName in ipairs(propertyNames) do
+        local ok, value = pcall(function() return object[propertyName] end)
+        if ok then
+            local row = addLabel(Properties,
+                propertyName .. " : " .. tostring(value), 10,
+                UDim2.new(), UDim2.new(1, -8, 0, 28), C.text)
+            row.BackgroundColor3 = C.panel2
+            row.BackgroundTransparency = 0.15
+            row.TextXAlignment = Enum.TextXAlignment.Left
+            row.Size = UDim2.new(1, -8, 0, 28)
+            addCorner(row, 5)
         end
     end
-
-    local properties = {"Name", "ClassName", "Archivable"}
-
-    if obj:IsA("BasePart") then
-        table.insert(properties, "Position")
-        table.insert(properties, "Size")
-        table.insert(properties, "Anchored")
-        table.insert(properties, "Transparency")
-        table.insert(properties, "CanCollide")
-    elseif obj:IsA("Model") then
-        table.insert(properties, "PrimaryPart")
-    elseif obj:IsA("GuiObject") then
-        table.insert(properties, "Visible")
-        table.insert(properties, "Size")
-        table.insert(properties, "Position")
-    end
-
-    for _, property in ipairs(properties) do
-        local success, value = pcall(function()
-            return obj[property]
-        end)
-
-        if success then
-            local row = label(Properties,
-                property .. " : " .. tostring(value),
-                11,
-                UDim2.new(0, 4, 0, 0),
-                UDim2.new(1, -8, 0, 28))
-            row.TextWrapped = true
-        end
-    end
-
-    Properties.CanvasSize = UDim2.new(
-        0, 0, 0, PropLayout.AbsoluteContentSize.Y + 10)
-end
-
-local function addObject(obj, order)
-    local b = button(Tree,
-        "  " .. obj.Name .. "   [" .. obj.ClassName .. "]",
-        UDim2.new(0, 0, 0, 0),
-        UDim2.new(1, -5, 0, 27))
-
-    b.LayoutOrder = order
-    b.TextXAlignment = Enum.TextXAlignment.Left
-    b.TextSize = 10
-
-    b.MouseButton1Click:Connect(function()
-        inspect(obj)
+    task.defer(function()
+        Properties.CanvasSize = UDim2.new(0, 0, 0, PropLayout.AbsoluteContentSize.Y + 8)
     end)
 end
 
-local function refreshExplorer()
-    for _, child in ipairs(Tree:GetChildren()) do
-        if child:IsA("TextButton") then
-            child:Destroy()
-        end
-    end
+local function addTreeButton(object, order)
+    local button = addButton(Tree,
+        "  " .. object.Name .. "  [" .. object.ClassName .. "]",
+        UDim2.new(), UDim2.new(1, -5, 0, 25))
+    button.LayoutOrder = order
+    button.TextXAlignment = Enum.TextXAlignment.Left
+    button.TextSize = 9
+    button.MouseButton1Click:Connect(function() inspect(object) end)
+end
 
+refreshExplorer = function()
+    clearGuiChildren(Tree, true)
     local query = string.lower(Search.Text)
     local count = 0
-
     local roots = {
         workspace,
-        game:GetService("Players"),
+        Players,
         game:GetService("Lighting"),
-        game:GetService("ReplicatedStorage")
+        ReplicatedStorage,
     }
-
     for _, root in ipairs(roots) do
-        if string.find(string.lower(root.Name), query, 1, true) then
+        if query == "" or string.find(string.lower(root.Name), query, 1, true) then
             count += 1
-            addObject(root, count)
+            addTreeButton(root, count)
         end
-
-        for _, obj in ipairs(root:GetDescendants()) do
-            if count >= 500 then break end
-
-            if query == "" or
-                string.find(string.lower(obj.Name), query, 1, true) then
+        for _, object in ipairs(root:GetDescendants()) do
+            if count >= 350 then break end
+            if query == "" or string.find(string.lower(object.Name), query, 1, true) then
                 count += 1
-                addObject(obj, count)
+                addTreeButton(object, count)
             end
         end
+        if count >= 350 then break end
     end
-
-    Tree.CanvasSize = UDim2.new(
-        0, 0, 0, TreeLayout.AbsoluteContentSize.Y + 10)
+    task.defer(function()
+        Tree.CanvasSize = UDim2.new(0, 0, 0, TreeLayout.AbsoluteContentSize.Y + 8)
+    end)
 end
-
 Search:GetPropertyChangedSignal("Text"):Connect(refreshExplorer)
 
--- CENTER AI CHAT
-
-label(Center, "OMNIA AI COMMAND CENTER", 15,
-    UDim2.new(0, 15, 0, 8),
-    UDim2.new(1, -30, 0, 30))
-
+-- Chat -----------------------------------------------------------
+addLabel(Center, "OMNIA AI COMMAND CENTER", 14,
+    UDim2.new(0, 13, 0, 7), UDim2.new(1, -25, 0, 25))
 local Chat = create("ScrollingFrame", {
-    Position = UDim2.new(0, 12, 0, 45),
-    Size = UDim2.new(1, -24, 0.37, 0),
-    BackgroundColor3 = Background,
+    Position = UDim2.new(0, 10, 0, 38),
+    Size = UDim2.new(1, -20, 0, 220),
+    BackgroundColor3 = C.bg,
     BorderSizePixel = 0,
-    ScrollBarThickness = 4
+    ScrollBarThickness = 4,
+    CanvasSize = UDim2.new(0, 0, 0, 0),
 }, Center)
-corner(Chat, 8)
-
+addCorner(Chat, 8)
 local ChatLayout = create("UIListLayout", {
-    Padding = UDim.new(0, 7)
+    Padding = UDim.new(0, 6),
+    SortOrder = Enum.SortOrder.LayoutOrder,
+}, Chat)
+create("UIPadding", {
+    PaddingTop = UDim.new(0, 7),
+    PaddingBottom = UDim.new(0, 7),
+    PaddingLeft = UDim.new(0, 7),
+    PaddingRight = UDim.new(0, 7),
 }, Chat)
 
-local function message(sender, content)
-    local m = create("TextLabel", {
-        BackgroundColor3 = sender == "OMNIA"
-            and Color3.fromRGB(42, 30, 70)
-            or Color3.fromRGB(30, 35, 50),
-        Size = UDim2.new(1, -12, 0, 48),
-        Text = sender .. ": " .. content,
-        TextColor3 = TextColor,
-        TextSize = 12,
+local function addMessage(sender, text, isError)
+    local color = sender == "OMNIA" and C.purpleDark or C.panel2
+    if isError then color = Color3.fromRGB(74, 33, 42) end
+    local message = create("TextLabel", {
+        BackgroundColor3 = color,
+        BorderSizePixel = 0,
+        Size = UDim2.new(1, -5, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        Text = sender .. ": " .. tostring(text),
+        TextColor3 = C.text,
+        TextSize = 11,
         Font = Enum.Font.Gotham,
         TextWrapped = true,
-        TextXAlignment = Enum.TextXAlignment.Left
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextYAlignment = Enum.TextYAlignment.Top,
     }, Chat)
-
-    corner(m, 7)
-
-    Chat.CanvasSize = UDim2.new(
-        0, 0, 0, ChatLayout.AbsoluteContentSize.Y + 15)
-
-    Chat.CanvasPosition = Vector2.new(
-        0, Chat.CanvasSize.Y.Offset)
+    addCorner(message, 6)
+    create("UIPadding", {
+        PaddingTop = UDim.new(0, 7),
+        PaddingBottom = UDim.new(0, 7),
+        PaddingLeft = UDim.new(0, 8),
+        PaddingRight = UDim.new(0, 8),
+    }, message)
+    task.defer(function()
+        Chat.CanvasSize = UDim2.new(0, 0, 0, ChatLayout.AbsoluteContentSize.Y + 18)
+        Chat.CanvasPosition = Vector2.new(0, math.max(0, Chat.CanvasSize.Y.Offset))
+    end)
 end
 
-message("OMNIA", "System initialized. Welcome to your development center.")
-
 local Input = create("TextBox", {
-    Position = UDim2.new(0, 12, 0.43, 0),
-    Size = UDim2.new(1, -100, 0, 38),
-    BackgroundColor3 = Background,
-    TextColor3 = TextColor,
-    PlaceholderText = "Ask OMNIA something...",
-    PlaceholderColor3 = Muted,
+    Position = UDim2.new(0, 10, 0, 266),
+    Size = UDim2.new(1, -91, 0, 36),
+    BackgroundColor3 = C.bg,
+    TextColor3 = C.text,
+    PlaceholderText = "Ask a question, give puzzle clues, or request a script...",
+    PlaceholderColor3 = C.muted,
     Text = "",
-    TextSize = 12,
+    TextSize = 11,
     Font = Enum.Font.Gotham,
-    ClearTextOnFocus = false
+    ClearTextOnFocus = false,
+    BorderSizePixel = 0,
 }, Center)
-corner(Input, 7)
+addCorner(Input, 7)
+local Send = addButton(Center, "SEND", UDim2.new(1, -73, 0, 266), UDim2.new(0, 63, 0, 36), true)
 
-local Send = button(Center, "SEND",
-    UDim2.new(1, -78, 0.43, 0),
-    UDim2.new(0, 66, 0, 38))
-
--- SCRIPT LAB
-
-label(Center, "LUA SCRIPT LAB", 13,
-    UDim2.new(0, 15, 0.51, 0),
-    UDim2.new(1, -30, 0, 30))
+-- Script Lab -----------------------------------------------------
+addLabel(Center, "LUA SCRIPT LAB", 12,
+    UDim2.new(0, 13, 0, 310), UDim2.new(1, -25, 0, 24))
+addLabel(Center,
+    "Safe runner: print(\"text\"), local x = 12, local y = 2 + 3, print(x), print(x + y).",
+    9, UDim2.new(0, 13, 0, 332), UDim2.new(1, -25, 0, 25), C.muted)
 
 local Editor = create("TextBox", {
-    Position = UDim2.new(0, 12, 0.57, 0),
-    Size = UDim2.new(1, -24, 0.27, 0),
-    BackgroundColor3 = Color3.fromRGB(10, 11, 18),
-    TextColor3 = Color3.fromRGB(185, 210, 255),
-    PlaceholderText = "-- Write your Lua code here...",
-    PlaceholderColor3 = Muted,
-    Text = "",
-    TextSize = 12,
+    Position = UDim2.new(0, 10, 0, 360),
+    Size = UDim2.new(1, -20, 1, -411),
+    BackgroundColor3 = Color3.fromRGB(8, 9, 15),
+    TextColor3 = Color3.fromRGB(190, 215, 255),
+    PlaceholderText = "-- Paste a supported safe Lua snippet here...",
+    PlaceholderColor3 = C.muted,
+    Text = "-- OMNIA safe Lua example\nlocal total = 20 + 22\nprint(total)\nprint(\"Hello from OMNIA\")",
+    TextSize = 11,
     Font = Enum.Font.Code,
     TextXAlignment = Enum.TextXAlignment.Left,
     TextYAlignment = Enum.TextYAlignment.Top,
     TextWrapped = false,
     MultiLine = true,
-    ClearTextOnFocus = false
+    ClearTextOnFocus = false,
+    BorderSizePixel = 0,
 }, Center)
-corner(Editor, 8)
-stroke(Editor, Purple)
+addCorner(Editor, 8)
+addStroke(Editor, C.purple, 0.55)
 
-local Validate = button(Center, "VALIDATE CODE",
-    UDim2.new(0, 12, 0.87, 0),
-    UDim2.new(0, 130, 0, 32))
+local Execute = addButton(Center, "EXECUTE", UDim2.new(0, 10, 1, -42), UDim2.new(0, 112, 0, 32), true)
+local Validate = addButton(Center, "VALIDATE", UDim2.new(0, 130, 1, -42), UDim2.new(0, 94, 0, 32))
+local EditorStatus = addLabel(Center, "Ready", 9,
+    UDim2.new(0, 234, 1, -42), UDim2.new(1, -244, 0, 32), C.muted)
 
-local EditorStatus = label(Center, "Ready",
-    11, UDim2.new(0, 155, 0.87, 0),
-    UDim2.new(1, -165, 0, 32))
-EditorStatus.TextColor3 = Muted
+-- Helpers: puzzle assistant -------------------------------------
+local WORDS = {
+    "apple", "banana", "orange", "grape", "lemon", "peach", "cherry", "melon", "pear", "plum",
+    "tiger", "horse", "zebra", "rabbit", "panda", "eagle", "shark", "whale", "otter", "koala",
+    "house", "chair", "table", "phone", "computer", "pencil", "school", "window", "garden", "bridge",
+    "pizza", "pasta", "bread", "cheese", "cookie", "burger", "salad", "tomato", "potato", "carrot",
+    "cloud", "storm", "rain", "snow", "wind", "river", "ocean", "mountain", "forest", "desert",
+    "sun", "moon", "star", "planet", "comet", "rocket", "space", "earth", "venus", "mars",
+    "gatto", "cane", "cavallo", "tigre", "zebra", "coniglio", "panda", "aquila", "squalo", "balena",
+    "mela", "pera", "pesca", "banana", "limone", "ciliegia", "uva", "arancia", "fragola", "anguria",
+    "casa", "sedia", "tavolo", "telefono", "computer", "matita", "scuola", "finestra", "giardino", "ponte",
+    "pizza", "pasta", "pane", "formaggio", "biscotto", "hamburger", "insalata", "pomodoro", "patata", "carota",
+    "nuvola", "temporale", "pioggia", "neve", "vento", "fiume", "mare", "montagna", "foresta", "deserto",
+    "sole", "luna", "stella", "pianeta", "razzo", "spazio", "terra", "fuoco", "acqua", "ghiaccio",
+}
 
-Validate.MouseButton1Click:Connect(function()
-    if Editor.Text == "" then
-        EditorStatus.Text = "Editor is empty."
-    else
-        EditorStatus.Text =
-            "Code entered. Manual review required before use."
+local function normalize(value)
+    value = string.lower(tostring(value or ""))
+    value = value:gsub("à", "a"):gsub("è", "e"):gsub("é", "e")
+        :gsub("ì", "i"):gsub("ò", "o"):gsub("ù", "u")
+    return value
+end
+
+local function solveWordPuzzle(prompt)
+    local q = normalize(prompt)
+    local wantedLength = tonumber(q:match("(%d+)%s*letter") or q:match("(%d+)%s*letters"))
+    local prefix = q:match("inizia%s+con%s+([%a]+)") or q:match("starts%s+with%s+([%a]+)")
+    local suffix = q:match("finisce%s+con%s+([%a]+)") or q:match("ends%s+with%s+([%a]+)")
+    local contains = q:match("contiene%s+([%a]+)") or q:match("contains%s+([%a]+)")
+    prefix, suffix, contains = prefix and normalize(prefix), suffix and normalize(suffix), contains and normalize(contains)
+
+    local matches = {}
+    for _, word in ipairs(WORDS) do
+        local ok = true
+        if wantedLength and #word ~= wantedLength then ok = false end
+        if prefix and word:sub(1, #prefix) ~= prefix then ok = false end
+        if suffix and word:sub(-#suffix) ~= suffix then ok = false end
+        if contains and not word:find(contains, 1, true) then ok = false end
+        if ok then table.insert(matches, word) end
     end
+
+    if #matches == 0 then
+        return "Non trovo una corrispondenza nel mio piccolo dizionario. Mandami lunghezza, categoria e lettere note. Posso ragionare solo sugli indizi che mi fornisci: non vedo automaticamente la parola segreta del gioco."
+    end
+    local result = {}
+    for i = 1, math.min(8, #matches) do result[i] = matches[i] end
+    local extra = #matches > 8 and (" (altre " .. tostring(#matches - 8) .. " possibilità)") or ""
+    return "Possibili parole: " .. table.concat(result, ", ") .. extra .. ". È una lista di ipotesi, non una lettura della risposta nascosta."
+end
+
+-- Built-in script templates -------------------------------------
+local function generateTemplate(prompt)
+    local q = normalize(prompt)
+    if q:find("part", 1, true) or q:find("blocco", 1, true) or q:find("pezzo", 1, true) then
+        return [=[-- Script di esempio per una TUA esperienza Roblox
+local part = Instance.new("Part")
+part.Name = "OMNIA_Part"
+part.Size = Vector3.new(4, 1, 4)
+part.Anchored = true
+part.Position = Vector3.new(0, 5, 0)
+part.Parent = workspace
+]=]
+    elseif q:find("gui", 1, true) or q:find("pulsante", 1, true) or q:find("button", 1, true) then
+        return [=[-- LocalScript di esempio per una TUA esperienza Roblox
+local player = game:GetService("Players").LocalPlayer
+local gui = Instance.new("ScreenGui")
+gui.Name = "MyGui"
+gui.ResetOnSpawn = false
+gui.Parent = player:WaitForChild("PlayerGui")
+
+local button = Instance.new("TextButton")
+button.Size = UDim2.fromOffset(180, 48)
+button.Position = UDim2.fromScale(0.5, 0.5)
+button.AnchorPoint = Vector2.new(0.5, 0.5)
+button.Text = "Cliccami"
+button.Parent = gui
+
+button.Activated:Connect(function()
+    button.Text = "Ciao!"
 end)
-
--- LOCAL COMMAND ENGINE
-
-local function executeCommand(command)
-    local args = string.split(command, " ")
-    local cmd = string.lower(args[1] or "")
-
-    if cmd == "help" then
-        message("OMNIA",
-            "Commands: help, explore, players, find NAME, inspect, clear")
-
-    elseif cmd == "explore" then
-        refreshExplorer()
-        message("OMNIA", "Explorer refreshed.")
-
-    elseif cmd == "players" then
-        local names = {}
-
-        for _, p in ipairs(Players:GetPlayers()) do
-            table.insert(names, p.Name)
-        end
-
-        message("OMNIA", "Players: " .. table.concat(names, ", "))
-
-    elseif cmd == "find" then
-        local name = table.concat(args, " ", 2)
-
-        Search.Text = name
-        refreshExplorer()
-
-        message("OMNIA", "Explorer search updated: " .. name)
-
-    elseif cmd == "inspect" then
-        if selectedObject then
-            inspect(selectedObject)
-            message("OMNIA", "Inspecting " .. selectedObject.Name)
-        else
-            message("OMNIA", "Select an object in Explorer first.")
-        end
-
-    elseif cmd == "clear" then
-        for _, child in ipairs(Chat:GetChildren()) do
-            if child:IsA("TextLabel") then
-                child:Destroy()
-            end
-        end
-
-    else
-        message("OMNIA",
-            "I don't recognize that command. Type help for commands.")
+]=]
+    elseif q:find("messaggio", 1, true) or q:find("print", 1, true) or q:find("hello", 1, true) then
+        return [=[-- Esempio semplice Luau
+print("Hello from OMNIA")
+]=]
     end
+    return nil
+end
+
+-- Optional AI backend hook --------------------------------------
+local function findAIRemote()
+    local remote = ReplicatedStorage:FindFirstChild(AI_REMOTE_NAME)
+    if remote and remote:IsA("RemoteFunction") then return remote end
+    return nil
+end
+
+local function askConfiguredAI(prompt, onSuccess, onFailure)
+    local remote = findAIRemote()
+    if not remote then
+        onFailure("Backend AI non configurato. La modalità locale può aiutare con indovinelli semplici e template, ma non è un modello AI generale.")
+        return
+    end
+    task.spawn(function()
+        local finished = false
+        task.delay(AI_TIMEOUT_SECONDS, function()
+            if not finished then
+                finished = true
+                onFailure("La richiesta AI è scaduta. Riprova tra poco.")
+            end
+        end)
+        local ok, result = pcall(function()
+            return remote:InvokeServer(prompt)
+        end)
+        if finished then return end
+        finished = true
+        if not ok then
+            onFailure("Errore nella connessione al backend AI: " .. tostring(result))
+            return
+        end
+        if type(result) == "string" then
+            onSuccess(result)
+        elseif type(result) == "table" then
+            if type(result.code) == "string" and result.code ~= "" then
+                Editor.Text = result.code
+            end
+            onSuccess(tostring(result.answer or result.text or "Il backend non ha restituito una risposta testuale."))
+        else
+            onFailure("Il backend AI ha restituito un formato non riconosciuto.")
+        end
+    end)
+end
+
+-- Local chat routing --------------------------------------------
+local function localAssistant(prompt)
+    local q = normalize(prompt)
+    if q == "help" or q == "aiuto" or q:find("cosa sai fare", 1, true) then
+        return "Posso: aiutarti con indovinelli usando gli indizi che scrivi; cercare oggetti nell'Explorer; mostrare i giocatori; generare alcuni template Luau per una tua esperienza. Scrivi 'indovina' seguito dagli indizi oppure 'crea uno script per una GUI/part'. Per domande generali serve configurare il backend AI."
+    end
+
+    if q:find("indovina", 1, true) or q:find("guess", 1, true) or q:find("parola", 1, true) then
+        return solveWordPuzzle(prompt)
+    end
+
+    if q:find("crea", 1, true) or q:find("genera", 1, true) or q:find("script", 1, true) then
+        local template = generateTemplate(prompt)
+        if template then
+            Editor.Text = template
+            return "Ho inserito nell'editor un template di esempio per una tua esperienza. Controllalo e adattalo in Roblox Studio. Il pulsante EXECUTE di questa versione esegue soltanto il piccolo sottoinsieme sicuro descritto sopra."
+        end
+        return "Posso generare template locali per Part, GUI e print. Per generare script personalizzati su qualsiasi richiesta serve collegare un backend AI."
+    end
+
+    if q == "players" or q:find("giocatori", 1, true) then
+        local names = {}
+        for _, player in ipairs(Players:GetPlayers()) do table.insert(names, player.Name) end
+        return "Giocatori visibili a questo client: " .. (#names > 0 and table.concat(names, ", ") or "nessuno")
+    end
+
+    if q:sub(1, 5) == "find " or q:sub(1, 7) == "cerca " then
+        local term = prompt:match("^%s*%S+%s+(.+)$")
+        if term then Search.Text = term; refreshExplorer() end
+        return "Ricerca Explorer aggiornata."
+    end
+
+    if q == "explore" or q == "refresh" or q == "aggiorna explorer" then
+        refreshExplorer()
+        return "Explorer aggiornato."
+    end
+
+    if q == "inspect" or q == "ispeziona" then
+        if selectedObject then inspect(selectedObject); return "Ispeziono " .. selectedObject.Name .. "." end
+        return "Seleziona prima un oggetto nell'Explorer."
+    end
+
+    if q == "clear" or q == "pulisci" then
+        clearGuiChildren(Chat, true)
+        return "Chat pulita."
+    end
+
+    return nil
 end
 
 local function sendMessage()
-    local text = Input.Text
-    if text == "" then return end
-
+    local prompt = Input.Text
+    if prompt == "" then return end
     Input.Text = ""
-    message("YOU", text)
-    executeCommand(text)
+    addMessage("YOU", prompt)
+
+    local localReply = localAssistant(prompt)
+    if localReply then
+        addMessage("OMNIA", localReply)
+        return
+    end
+
+    Status.Text = "● AI REQUEST"
+    Status.TextColor3 = C.blue
+    askConfiguredAI(prompt, function(answer)
+        Status.Text = "● AI CONNECTED"
+        Status.TextColor3 = C.green
+        addMessage("OMNIA", answer)
+    end, function(errorText)
+        Status.Text = "● LOCAL MODE"
+        Status.TextColor3 = C.green
+        addMessage("OMNIA", errorText, true)
+    end)
 end
 
 Send.MouseButton1Click:Connect(sendMessage)
-
 Input.FocusLost:Connect(function(enterPressed)
-    if enterPressed then
-        sendMessage()
+    if enterPressed then sendMessage() end
+end)
+
+-- Safe Lua-like runner ------------------------------------------
+-- This is intentionally NOT loadstring. It interprets a tiny set of
+-- harmless statements rather than executing arbitrary Luau code.
+local function trim(value)
+    return (tostring(value):gsub("^%s+", ""):gsub("%s+$", ""))
+end
+
+local function parseLiteral(expression, variables)
+    expression = trim(expression)
+    if variables[expression] ~= nil then return variables[expression] end
+    if expression == "true" then return true end
+    if expression == "false" then return false end
+    local number = tonumber(expression)
+    if number ~= nil then return number end
+    local first = expression:sub(1, 1)
+    local last = expression:sub(-1)
+    if (first == '"' and last == '"') or (first == "'" and last == "'") then
+        return expression:sub(2, -2)
+    end
+
+    -- One binary arithmetic operation, with numeric literal/variable operands.
+    local left, operator, right = expression:match("^([%w_%.%-]+)%s*([%+%-%*/])%s*([%w_%.%-]+)$")
+    if left and right then
+        local a = tonumber(variables[left]) or tonumber(left)
+        local b = tonumber(variables[right]) or tonumber(right)
+        if not a or not b then return nil, "Gli operatori accettano solo numeri o variabili numeriche." end
+        if operator == "+" then return a + b end
+        if operator == "-" then return a - b end
+        if operator == "*" then return a * b end
+        if operator == "/" then
+            if b == 0 then return nil, "Divisione per zero." end
+            return a / b
+        end
+    end
+    return nil, "Espressione non supportata: " .. expression
+end
+
+local function runSafeLua(source)
+    if #source > 12000 then return false, "Script troppo lungo (massimo 12.000 caratteri)." end
+    local variables = {}
+    local output = {}
+    local lineNumber = 0
+
+    for line in (source .. "\n"):gmatch("(.-)\n") do
+        lineNumber += 1
+        line = trim(line)
+        if line ~= "" and not line:match("^%-%-") then
+            local name, expression = line:match("^local%s+([%a_][%w_]*)%s*=%s*(.-)%s*$")
+            if name then
+                local value, err = parseLiteral(expression, variables)
+                if value == nil then
+                    return false, "Riga " .. lineNumber .. ": " .. (err or "valore non valido")
+                end
+                variables[name] = value
+            else
+                local printExpression = line:match("^print%s*%((.*)%)%s*;?$")
+                if printExpression then
+                    local value, err = parseLiteral(printExpression, variables)
+                    if value == nil then
+                        return false, "Riga " .. lineNumber .. ": " .. (err or "print non supportato")
+                    end
+                    table.insert(output, tostring(value))
+                else
+                    return false, "Riga " .. lineNumber .. ": istruzione non consentita. Sono supportati solo commenti, assegnazioni local semplici e print(...)."
+                end
+            end
+        end
+        if #output > 60 then return false, "Troppi output: limite 60 righe." end
+    end
+
+    return true, (#output > 0 and table.concat(output, "\n") or "Esecuzione completata: nessun output.")
+end
+
+Execute.MouseButton1Click:Connect(function()
+    EditorStatus.Text = "Running safe subset..."
+    EditorStatus.TextColor3 = C.blue
+    local ok, result = runSafeLua(Editor.Text)
+    if ok then
+        EditorStatus.Text = "Completed (safe subset)"
+        EditorStatus.TextColor3 = C.green
+        addMessage("EXECUTE", result)
+    else
+        EditorStatus.Text = "Stopped: unsupported code"
+        EditorStatus.TextColor3 = C.red
+        addMessage("EXECUTE", result, true)
     end
 end)
 
--- INITIALIZE
+Validate.MouseButton1Click:Connect(function()
+    local source = Editor.Text
+    if trim(source) == "" then
+        EditorStatus.Text = "Editor vuoto"
+        EditorStatus.TextColor3 = C.red
+        return
+    end
+    local ok, result = runSafeLua(source)
+    if ok then
+        EditorStatus.Text = "Safe syntax OK"
+        EditorStatus.TextColor3 = C.green
+    else
+        EditorStatus.Text = result
+        EditorStatus.TextColor3 = C.red
+    end
+end)
 
+-- Boot -----------------------------------------------------------
 refreshExplorer()
-
-print("OMNIA AI BIG BOY EDITION initialized.")
+addMessage("OMNIA", "OMNIA AI v2.0 pronta. Scrivi 'help' per vedere i comandi. Modalità locale: per risposte AI generali configura un RemoteFunction server-side nella tua esperienza.")
+addMessage("OMNIA", "Nota: EXECUTE esegue solo il sottoinsieme sicuro indicato sopra; non esegue script arbitrari né modifica giochi di terzi.")
+print("OMNIA AI v2.0 SAFE BUILD initialized")
