@@ -1,270 +1,172 @@
 
---[[
-    CHESSMASTER AI V4
-    Roblox Studio - Single LocalScript
-    Percorso: StarterPlayer > StarterPlayerScripts
-
-    Scacchiera interna per allenamento.
-    Motore Minimax + Alpha-Beta.
-]]
+-- CHESSMASTER ROCHESS V5
+-- Single LocalScript
+-- StarterPlayer > StarterPlayerScripts
+--
+-- IMPORTANTE:
+-- La scacchiera interna serve a registrare manualmente
+-- le mosse viste in RoChess.
+-- Non legge lo schermo di altre applicazioni.
 
 local Players = game:GetService("Players")
-local UserInputService = game:GetService("UserInputService")
-
 local player = Players.LocalPlayer
-local playerGui = player:WaitForChild("PlayerGui")
+local guiParent = player:WaitForChild("PlayerGui")
 
---==================================================
--- CONFIGURAZIONE
---==================================================
-
-local CONFIG = {
-    Depth = 3,
-    MaxDepth = 4,
-    ThinkTime = 3,
-    BoardSize = 8,
-    TileSize = 54,
-}
+local old = guiParent:FindFirstChild("ChessMasterRoChess")
+if old then old:Destroy() end
 
 local COLORS = {
-    Background = Color3.fromRGB(13, 12, 22),
-    Panel = Color3.fromRGB(23, 21, 37),
-    PanelLight = Color3.fromRGB(34, 30, 52),
-    Purple = Color3.fromRGB(145, 85, 255),
-    PurpleDark = Color3.fromRGB(91, 48, 170),
-    White = Color3.fromRGB(235, 231, 248),
-    Text = Color3.fromRGB(240, 237, 255),
-    Muted = Color3.fromRGB(155, 148, 180),
-    LightSquare = Color3.fromRGB(190, 177, 211),
-    DarkSquare = Color3.fromRGB(78, 64, 105),
-    Selected = Color3.fromRGB(255, 205, 95),
-    Move = Color3.fromRGB(105, 220, 150),
-    Danger = Color3.fromRGB(255, 90, 110),
+    bg = Color3.fromRGB(15, 13, 25),
+    panel = Color3.fromRGB(27, 23, 43),
+    purple = Color3.fromRGB(145, 85, 255),
+    white = Color3.fromRGB(245, 240, 255),
+    muted = Color3.fromRGB(165, 155, 185),
+    light = Color3.fromRGB(205, 190, 220),
+    dark = Color3.fromRGB(85, 68, 110),
+    green = Color3.fromRGB(80, 210, 135),
+    orange = Color3.fromRGB(255, 190, 80),
 }
 
-local SYMBOLS = {
-    w = {
-        K = "♔", Q = "♕", R = "♖",
-        B = "♗", N = "♘", P = "♙",
-    },
-    b = {
-        K = "♚", Q = "♛", R = "♜",
-        B = "♝", N = "♞", P = "♟",
-    },
+local symbols = {
+    w = {K="♔",Q="♕",R="♖",B="♗",N="♘",P="♙"},
+    b = {K="♚",Q="♛",R="♜",B="♝",N="♞",P="♟"},
 }
 
-local VALUES = {
-    K = 20000,
-    Q = 900,
-    R = 500,
-    B = 330,
-    N = 320,
-    P = 100,
-}
-
---==================================================
--- STATO DELLA PARTITA
---==================================================
+local values = {K=20000,Q=900,R=500,B=330,N=320,P=100}
 
 local board = {}
 local turn = "w"
 local selected = nil
-local legalTargets = {}
 local history = {}
-local moveHistory = {}
-local thinking = false
-local gameOver = false
+local moveLog = {}
+local suggestion = nil
+local busy = false
 
-local nodes = 0
-local bestSuggestion = nil
+local function resetBoard()
+    board = {}
+    local back = {"R","N","B","Q","K","B","N","R"}
 
-local function initialBoard()
-    local b = {}
-
-    for y = 1, 8 do
-        b[y] = {}
-        for x = 1, 8 do
-            b[y][x] = nil
-        end
+    for y=1,8 do
+        board[y]={}
+        for x=1,8 do board[y][x]=nil end
     end
 
-    local back = {"R", "N", "B", "Q", "K", "B", "N", "R"}
-
-    for x = 1, 8 do
-        b[1][x] = {c = "b", p = back[x]}
-        b[2][x] = {c = "b", p = "P"}
-        b[7][x] = {c = "w", p = "P"}
-        b[8][x] = {c = "w", p = back[x]}
+    for x=1,8 do
+        board[1][x]={c="b",p=back[x]}
+        board[2][x]={c="b",p="P"}
+        board[7][x]={c="w",p="P"}
+        board[8][x]={c="w",p=back[x]}
     end
 
-    return b
+    turn="w"
+    selected=nil
+    history={}
+    moveLog={}
+    suggestion=nil
 end
 
-board = initialBoard()
+resetBoard()
 
-local function cloneBoard(source)
-    local result = {}
+local function inside(x,y)
+    return x>=1 and x<=8 and y>=1 and y<=8
+end
 
-    for y = 1, 8 do
-        result[y] = {}
-        for x = 1, 8 do
-            local piece = source[y][x]
-            if piece then
-                result[y][x] = {
-                    c = piece.c,
-                    p = piece.p,
-                }
-            end
+local function clone(b)
+    local result={}
+    for y=1,8 do
+        result[y]={}
+        for x=1,8 do
+            local p=b[y][x]
+            if p then result[y][x]={c=p.c,p=p.p} end
         end
     end
-
     return result
 end
 
-local function inside(x, y)
-    return x >= 1 and x <= 8 and y >= 1 and y <= 8
+local function other(c)
+    return c=="w" and "b" or "w"
 end
 
-local function squareName(x, y)
-    return string.char(96 + x) .. tostring(9 - y)
-end
-
---==================================================
--- GENERAZIONE MOSSE
---==================================================
-
-local KNIGHT_STEPS = {
-    {1, 2}, {2, 1}, {2, -1}, {1, -2},
-    {-1, -2}, {-2, -1}, {-2, 1}, {-1, 2},
-}
-
-local KING_STEPS = {
-    {1, 0}, {-1, 0}, {0, 1}, {0, -1},
-    {1, 1}, {1, -1}, {-1, 1}, {-1, -1},
-}
-
-local DIAGONALS = {
-    {1, 1}, {1, -1}, {-1, 1}, {-1, -1},
-}
-
-local STRAIGHTS = {
-    {1, 0}, {-1, 0}, {0, 1}, {0, -1},
-}
-
-local function addMove(list, x1, y1, x2, y2, promotion)
-    table.insert(list, {
-        x1 = x1,
-        y1 = y1,
-        x2 = x2,
-        y2 = y2,
-        promotion = promotion,
-    })
-end
-
-local function pseudoMoves(b, x, y, color)
-    local piece = b[y][x]
-    local result = {}
-
-    if not piece or piece.c ~= color then
-        return result
+local function add(list,x,y,nx,ny,promo)
+    if inside(nx,ny) then
+        table.insert(list,{
+            x1=x,y1=y,x2=nx,y2=ny,
+            promotion=promo
+        })
     end
+end
 
-    local p = piece.p
+local knight={{1,2},{2,1},{2,-1},{1,-2},
+    {-1,-2},{-2,-1},{-2,1},{-1,2}}
 
-    if p == "P" then
-        local direction = color == "w" and -1 or 1
-        local startRow = color == "w" and 7 or 2
-        local promotionRow = color == "w" and 1 or 8
+local king={{1,0},{-1,0},{0,1},{0,-1},
+    {1,1},{1,-1},{-1,1},{-1,-1}}
 
-        local ny = y + direction
+local diagonal={{1,1},{1,-1},{-1,1},{-1,-1}}
+local straight={{1,0},{-1,0},{0,1},{0,-1}}
 
-        if inside(x, ny) and not b[ny][x] then
-            addMove(result, x, y, x, ny,
-                ny == promotionRow and "Q" or nil)
+local function pseudo(b,x,y,color)
+    local p=b[y][x]
+    local result={}
+    if not p or p.c~=color then return result end
 
-            local ny2 = y + direction * 2
+    local kind=p.p
 
-            if y == startRow and not b[ny2][x] then
-                addMove(result, x, y, x, ny2)
+    if kind=="P" then
+        local d=color=="w" and -1 or 1
+        local ny=y+d
+        local promotion=ny==(color=="w" and 1 or 8)
+
+        if inside(x,ny) and not b[ny][x] then
+            add(result,x,y,x,ny,promotion and "Q" or nil)
+
+            local start=color=="w" and 7 or 2
+            if y==start and not b[y+2*d][x] then
+                add(result,x,y,x,y+2*d)
             end
         end
 
-        for _, dx in ipairs({-1, 1}) do
-            local nx = x + dx
-
-            if inside(nx, ny) then
-                local target = b[ny][nx]
-
-                if target and target.c ~= color then
-                    addMove(result, x, y, nx, ny,
-                        ny == promotionRow and "Q" or nil)
-                end
+        for _,dx in ipairs({-1,1}) do
+            local nx=x+dx
+            if inside(nx,ny) and b[ny][nx]
+                and b[ny][nx].c~=color then
+                add(result,x,y,nx,ny,promotion and "Q" or nil)
             end
         end
 
-    elseif p == "N" then
-        for _, step in ipairs(KNIGHT_STEPS) do
-            local nx = x + step[1]
-            local ny = y + step[2]
-
-            if inside(nx, ny) then
-                local target = b[ny][nx]
-
-                if not target or target.c ~= color then
-                    addMove(result, x, y, nx, ny)
-                end
-            end
-        end
-
-    elseif p == "K" then
-        for _, step in ipairs(KING_STEPS) do
-            local nx = x + step[1]
-            local ny = y + step[2]
-
-            if inside(nx, ny) then
-                local target = b[ny][nx]
-
-                if not target or target.c ~= color then
-                    addMove(result, x, y, nx, ny)
-                end
+    elseif kind=="N" or kind=="K" then
+        local steps=kind=="N" and knight or king
+        for _,v in ipairs(steps) do
+            local nx,ny=x+v[1],y+v[2]
+            if inside(nx,ny) and
+                (not b[ny][nx] or b[ny][nx].c~=color) then
+                add(result,x,y,nx,ny)
             end
         end
 
     else
-        local directions = {}
-
-        if p == "B" then
-            directions = DIAGONALS
-        elseif p == "R" then
-            directions = STRAIGHTS
+        local directions={}
+        if kind=="B" then directions=diagonal
+        elseif kind=="R" then directions=straight
         else
-            directions = {
-                {1, 0}, {-1, 0}, {0, 1}, {0, -1},
-                {1, 1}, {1, -1}, {-1, 1}, {-1, -1},
+            directions={
+                {1,0},{-1,0},{0,1},{0,-1},
+                {1,1},{1,-1},{-1,1},{-1,-1}
             }
         end
 
-        for _, direction in ipairs(directions) do
-            local dx = direction[1]
-            local dy = direction[2]
-
-            local nx = x + dx
-            local ny = y + dy
-
-            while inside(nx, ny) do
-                local target = b[ny][nx]
-
+        for _,v in ipairs(directions) do
+            local nx,ny=x+v[1],y+v[2]
+            while inside(nx,ny) do
+                local target=b[ny][nx]
                 if not target then
-                    addMove(result, x, y, nx, ny)
+                    add(result,x,y,nx,ny)
                 else
-                    if target.c ~= color then
-                        addMove(result, x, y, nx, ny)
-                    end
+                    if target.c~=color then add(result,x,y,nx,ny) end
                     break
                 end
-
-                nx += dx
-                ny += dy
+                nx+=v[1]
+                ny+=v[2]
             end
         end
     end
@@ -272,69 +174,48 @@ local function pseudoMoves(b, x, y, color)
     return result
 end
 
-local function isAttacked(b, x, y, byColor)
-    for py = 1, 8 do
-        for px = 1, 8 do
-            local piece = b[py][px]
+local function apply(b,m)
+    local result=clone(b)
+    local p=result[m.y1][m.x1]
+    result[m.y1][m.x1]=nil
 
-            if piece and piece.c == byColor then
-                local p = piece.p
+    if p then
+        result[m.y2][m.x2]={
+            c=p.c,
+            p=m.promotion or p.p
+        }
+    end
 
-                if p == "P" then
-                    local direction = byColor == "w" and -1 or 1
+    return result
+end
 
-                    if py + direction == y
-                        and math.abs(px - x) == 1 then
+local function findKing(b,color)
+    for y=1,8 do
+        for x=1,8 do
+            local p=b[y][x]
+            if p and p.c==color and p.p=="K" then
+                return x,y
+            end
+        end
+    end
+end
+
+local function attacked(b,x,y,color)
+    for py=1,8 do
+        for px=1,8 do
+            local p=b[py][px]
+            if p and p.c==color then
+                local kind=p.p
+
+                if kind=="P" then
+                    local d=color=="w" and -1 or 1
+                    if py+d==y and math.abs(px-x)==1 then
                         return true
                     end
-
-                elseif p == "K" then
-                    if math.max(math.abs(px - x), math.abs(py - y)) == 1 then
-                        return true
-                    end
-
-                elseif p == "N" then
-                    for _, step in ipairs(KNIGHT_STEPS) do
-                        if px + step[1] == x and py + step[2] == y then
-                            return true
-                        end
-                    end
-
                 else
-                    local dx = x - px
-                    local dy = y - py
-                    local diagonal = math.abs(dx) == math.abs(dy)
-                    local straight = dx == 0 or dy == 0
-
-                    local valid = false
-
-                    if p == "B" then
-                        valid = diagonal
-                    elseif p == "R" then
-                        valid = straight
-                    elseif p == "Q" then
-                        valid = diagonal or straight
-                    end
-
-                    if valid then
-                        local sx = dx == 0 and 0 or (dx > 0 and 1 or -1)
-                        local sy = dy == 0 and 0 or (dy > 0 and 1 or -1)
-
-                        local cx = px + sx
-                        local cy = py + sy
-                        local blocked = false
-
-                        while cx ~= x or cy ~= y do
-                            if b[cy][cx] then
-                                blocked = true
-                                break
-                            end
-
-                            cx += sx
-                            cy += sy
-                        end
-
-                        if not blocked then
+                    local candidates=pseudo(b,px,py,color)
+                    for _,m in ipairs(candidates) do
+                        if m.x2==x and m.y2==y then
                             return true
                         end
                     end
@@ -342,79 +223,26 @@ local function isAttacked(b, x, y, byColor)
             end
         end
     end
-
     return false
 end
 
-local function findKing(b, color)
-    for y = 1, 8 do
-        for x = 1, 8 do
-            local piece = b[y][x]
-
-            if piece and piece.c == color and piece.p == "K" then
-                return x, y
-            end
-        end
-    end
-
-    return nil, nil
+local function check(b,color)
+    local x,y=findKing(b,color)
+    if not x then return true end
+    return attacked(b,x,y,other(color))
 end
 
-local function inCheck(b, color)
-    local x, y = findKing(b, color)
+local function legal(b,color)
+    local result={}
 
-    if not x then
-        return true
-    end
-
-    local enemy = color == "w" and "b" or "w"
-    return isAttacked(b, x, y, enemy)
-end
-
-local function applyMove(b, move)
-    local result = cloneBoard(b)
-
-    local piece = result[move.y1][move.x1]
-
-    if not piece then
-        return result
-    end
-
-    result[move.y1][move.x1] = nil
-
-    local placed = {
-        c = piece.c,
-        p = move.promotion or piece.p,
-    }
-
-    if piece.p == "P" then
-        local promotionRow = piece.c == "w" and 1 or 8
-
-        if move.y2 == promotionRow then
-            placed.p = move.promotion or "Q"
-        end
-    end
-
-    result[move.y2][move.x2] = placed
-
-    return result
-end
-
-local function legalMoves(b, color)
-    local result = {}
-
-    for y = 1, 8 do
-        for x = 1, 8 do
-            local piece = b[y][x]
-
-            if piece and piece.c == color then
-                local candidates = pseudoMoves(b, x, y, color)
-
-                for _, move in ipairs(candidates) do
-                    local nextBoard = applyMove(b, move)
-
-                    if not inCheck(nextBoard, color) then
-                        table.insert(result, move)
+    for y=1,8 do
+        for x=1,8 do
+            local p=b[y][x]
+            if p and p.c==color then
+                for _,m in ipairs(pseudo(b,x,y,color)) do
+                    local nextBoard=apply(b,m)
+                    if not check(nextBoard,color) then
+                        table.insert(result,m)
                     end
                 end
             end
@@ -423,51 +251,25 @@ local function legalMoves(b, color)
 
     return result
 end
-
-local function movesFrom(b, x, y, color)
-    local result = {}
-
-    for _, move in ipairs(legalMoves(b, color)) do
-        if move.x1 == x and move.y1 == y then
-            table.insert(result, move)
-        end
-    end
-
-    return result
-end
-
---==================================================
--- VALUTAZIONE POSIZIONALE
---==================================================
 
 local function evaluate(b)
-    local score = 0
+    local score=0
 
-    for y = 1, 8 do
-        for x = 1, 8 do
-            local piece = b[y][x]
+    for y=1,8 do
+        for x=1,8 do
+            local p=b[y][x]
+            if p then
+                local value=values[p.p] or 0
+                local center=7-math.abs(4.5-x)-math.abs(4.5-y)
 
-            if piece then
-                local value = VALUES[piece.p] or 0
-                local center = 7 - (math.abs(4.5 - x) + math.abs(4.5 - y))
-
-                local positional = 0
-
-                if piece.p == "P" then
-                    positional = (piece.c == "w" and (7 - y) or (y - 2)) * 7
-                elseif piece.p == "N" or piece.p == "B" then
-                    positional = center * 5
-                elseif piece.p == "Q" then
-                    positional = center * 2
+                if p.p=="P" then
+                    value+=((p.c=="w" and 7-y or y-2)*7)
+                elseif p.p=="N" or p.p=="B" then
+                    value+=center*5
                 end
 
-                local total = value + positional
-
-                if piece.c == "w" then
-                    score += total
-                else
-                    score -= total
-                end
+                if p.c=="w" then score+=value
+                else score-=value end
             end
         end
     end
@@ -475,526 +277,319 @@ local function evaluate(b)
     return score
 end
 
-local function movePriority(b, move)
-    local target = b[move.y2][move.x2]
-    local attacker = b[move.y1][move.x1]
+local nodes=0
 
-    local score = 0
+local function search(b,depth,alpha,beta,color)
+    nodes+=1
 
-    if target and attacker then
-        score += (VALUES[target.p] or 0) * 10
-        score -= VALUES[attacker.p] or 0
+    if depth==0 then return evaluate(b),nil end
+
+    local moves=legal(b,color)
+
+    if #moves==0 then
+        if check(b,color) then
+            return color=="w" and -100000 or 100000,nil
+        end
+        return 0,nil
     end
 
-    if move.promotion then
-        score += 800
-    end
-
-    return score
-end
-
-local function orderedMoves(b, moves)
-    table.sort(moves, function(a, c)
-        return movePriority(b, a) > movePriority(b, c)
+    table.sort(moves,function(a,c)
+        local av=b[a.y2][a.x2]
+        local cv=b[c.y2][c.x2]
+        local va=av and values[av.p] or 0
+        local vc=cv and values[cv.p] or 0
+        return va>vc
     end)
 
-    return moves
-end
+    local maximizing=color=="w"
+    local best=maximizing and -math.huge or math.huge
+    local bestMove=nil
 
---==================================================
--- MOTORE MINIMAX + ALPHA BETA
---==================================================
-
-local function search(b, depth, alpha, beta, color, deadline)
-    nodes += 1
-
-    if os.clock() > deadline then
-        return evaluate(b), nil, true
-    end
-
-    if depth <= 0 then
-        return evaluate(b), nil, false
-    end
-
-    local moves = legalMoves(b, color)
-
-    if #moves == 0 then
-        if inCheck(b, color) then
-            if color == "w" then
-                return -100000 - depth, nil, false
-            else
-                return 100000 + depth, nil, false
-            end
-        end
-
-        return 0, nil, false
-    end
-
-    orderedMoves(b, moves)
-
-    local maximizing = color == "w"
-    local bestMove = nil
-
-    local bestScore = maximizing and -math.huge or math.huge
-
-    for _, move in ipairs(moves) do
-        local nextBoard = applyMove(b, move)
-        local nextColor = color == "w" and "b" or "w"
-
-        local score, _, timedOut = search(
-            nextBoard,
-            depth - 1,
+    for _,m in ipairs(moves) do
+        local score=search(
+            apply(b,m),
+            depth-1,
             alpha,
             beta,
-            nextColor,
-            deadline
+            other(color)
         )
-
-        if timedOut then
-            return bestScore, bestMove, true
-        end
 
         if maximizing then
-            if score > bestScore then
-                bestScore = score
-                bestMove = move
+            if score>best then
+                best=score
+                bestMove=m
             end
-
-            alpha = math.max(alpha, bestScore)
+            alpha=math.max(alpha,best)
         else
-            if score < bestScore then
-                bestScore = score
-                bestMove = move
+            if score<best then
+                best=score
+                bestMove=m
             end
-
-            beta = math.min(beta, bestScore)
+            beta=math.min(beta,best)
         end
 
-        if beta <= alpha then
-            break
-        end
+        if beta<=alpha then break end
     end
 
-    return bestScore, bestMove, false
+    return best,bestMove
 end
 
-local function calculateBestMove()
-    if thinking then
-        return
-    end
+-- GUI
 
-    thinking = true
-    nodes = 0
-    bestSuggestion = nil
+local gui=Instance.new("ScreenGui")
+gui.Name="ChessMasterRoChess"
+gui.ResetOnSpawn=false
+gui.Parent=guiParent
 
-    local startBoard = cloneBoard(board)
-    local color = turn
-    local deadline = os.clock() + CONFIG.ThinkTime
+local panel=Instance.new("Frame")
+panel.Name="Panel"
+panel.Size=UDim2.fromOffset(330,430)
+panel.Position=UDim2.new(1,-350,0,20)
+panel.BackgroundColor3=COLORS.bg
+panel.BorderSizePixel=0
+panel.Parent=gui
 
-    local lastMove = nil
-    local completedDepth = 0
+local corner=Instance.new("UICorner")
+corner.CornerRadius=UDim.new(0,14)
+corner.Parent=panel
 
-    for depth = 1, CONFIG.MaxDepth do
-        local _, move, timedOut = search(
-            startBoard,
-            depth,
-            -math.huge,
-            math.huge,
-            color,
-            deadline
-        )
+local outline=Instance.new("UIStroke")
+outline.Color=COLORS.purple
+outline.Thickness=2
+outline.Parent=panel
 
-        if timedOut then
-            break
-        end
-
-        if move then
-            lastMove = move
-            completedDepth = depth
-        end
-
-        if os.clock() >= deadline then
-            break
-        end
-    end
-
-    bestSuggestion = lastMove
-    thinking = false
-
-    return lastMove, completedDepth
+local function label(text,y,height,size)
+    local l=Instance.new("TextLabel")
+    l.Position=UDim2.fromOffset(14,y)
+    l.Size=UDim2.new(1,-28,0,height)
+    l.BackgroundTransparency=1
+    l.Text=text
+    l.TextColor3=COLORS.white
+    l.Font=Enum.Font.GothamBold
+    l.TextSize=size or 14
+    l.TextXAlignment=Enum.TextXAlignment.Left
+    l.TextWrapped=true
+    l.Parent=panel
+    return l
 end
 
---==================================================
--- INTERFACCIA
---==================================================
+label("♛ CHESSMASTER ROCHESS",12,32,18)
+local status=label("WHITE TO MOVE",48,25,13)
+local moveLabel=label("MOSSA CONSIGLIATA: -",78,42,14)
+local nodesLabel=label("NODI ANALIZZATI: 0",124,24,12)
 
-local oldGui = playerGui:FindFirstChild("ChessMasterAI")
+local boardFrame=Instance.new("Frame")
+boardFrame.Position=UDim2.fromOffset(14,160)
+boardFrame.Size=UDim2.fromOffset(302,302)
+boardFrame.BackgroundColor3=COLORS.panel
+boardFrame.Parent=panel
 
-if oldGui then
-    oldGui:Destroy()
+local grid=Instance.new("UIGridLayout")
+grid.CellSize=UDim2.fromOffset(37.75,37.75)
+grid.CellPadding=UDim2.fromOffset(0,0)
+grid.SortOrder=Enum.SortOrder.LayoutOrder
+grid.Parent=boardFrame
+
+local squares={}
+local arrow=Instance.new("TextLabel")
+arrow.Name="SuggestionArrow"
+arrow.BackgroundTransparency=1
+arrow.Text="➜"
+arrow.TextColor3=COLORS.orange
+arrow.TextSize=48
+arrow.Font=Enum.Font.GothamBold
+arrow.Visible=false
+arrow.ZIndex=5
+arrow.Parent=boardFrame
+
+local function drawArrow(m)
+    arrow.Visible=false
+    if not m then return end
+
+    local x1=(m.x1-1)*37.75
+    local y1=(m.y1-1)*37.75
+    local x2=(m.x2-1)*37.75
+    local y2=(m.y2-1)*37.75
+
+    local cx=(x1+x2)/2+18
+    local cy=(y1+y2)/2+18
+
+    arrow.Position=UDim2.fromOffset(cx-22,cy-22)
+    arrow.Rotation=math.deg(math.atan2(y2-y1,x2-x1))
+    arrow.Visible=true
 end
 
-local gui = Instance.new("ScreenGui")
-gui.Name = "ChessMasterAI"
-gui.ResetOnSpawn = false
-gui.IgnoreGuiInset = true
-gui.Parent = playerGui
+local function redraw()
+    for y=1,8 do
+        for x=1,8 do
+            local button=squares[y][x]
+            local p=board[y][x]
 
-local main = Instance.new("Frame")
-main.Name = "Main"
-main.Size = UDim2.fromOffset(850, 590)
-main.Position = UDim2.new(0.5, -425, 0.5, -295)
-main.BackgroundColor3 = COLORS.Background
-main.BorderSizePixel = 0
-main.Parent = gui
+            button.Text=p and symbols[p.c][p.p] or ""
 
-local mainCorner = Instance.new("UICorner")
-mainCorner.CornerRadius = UDim.new(0, 16)
-mainCorner.Parent = main
+            button.BackgroundColor3=
+                ((x+y)%2==0) and COLORS.light or COLORS.dark
 
-local stroke = Instance.new("UIStroke")
-stroke.Color = COLORS.PurpleDark
-stroke.Thickness = 2
-stroke.Parent = main
-
-local header = Instance.new("Frame")
-header.Size = UDim2.new(1, 0, 0, 66)
-header.BackgroundColor3 = COLORS.Panel
-header.BorderSizePixel = 0
-header.Parent = main
-
-local title = Instance.new("TextLabel")
-title.Size = UDim2.new(1, -30, 1, 0)
-title.Position = UDim2.fromOffset(18, 0)
-title.BackgroundTransparency = 1
-title.Text = "♛  CHESSMASTER AI  /  V4"
-title.TextColor3 = COLORS.Text
-title.Font = Enum.Font.GothamBold
-title.TextSize = 21
-title.TextXAlignment = Enum.TextXAlignment.Left
-title.Parent = header
-
-local boardFrame = Instance.new("Frame")
-boardFrame.Size = UDim2.fromOffset(432, 432)
-boardFrame.Position = UDim2.fromOffset(24, 105)
-boardFrame.BackgroundColor3 = COLORS.PanelLight
-boardFrame.BorderSizePixel = 0
-boardFrame.Parent = main
-
-local boardLayout = Instance.new("UIGridLayout")
-boardLayout.CellSize = UDim2.fromOffset(54, 54)
-boardLayout.CellPadding = UDim2.fromOffset(0, 0)
-boardLayout.SortOrder = Enum.SortOrder.LayoutOrder
-boardLayout.Parent = boardFrame
-
-local squares = {}
-
-for y = 1, 8 do
-    for x = 1, 8 do
-        local button = Instance.new("TextButton")
-        button.Name = "Square_" .. x .. "_" .. y
-        button.LayoutOrder = (y - 1) * 8 + x
-        button.BackgroundColor3 =
-            ((x + y) % 2 == 0) and COLORS.LightSquare or COLORS.DarkSquare
-        button.BorderSizePixel = 0
-        button.Text = ""
-        button.TextColor3 = COLORS.White
-        button.TextSize = 38
-        button.Font = Enum.Font.Gotham
-        button.Parent = boardFrame
-
-        squares[y] = squares[y] or {}
-        squares[y][x] = button
-    end
-end
-
-local side = Instance.new("Frame")
-side.Size = UDim2.fromOffset(350, 432)
-side.Position = UDim2.fromOffset(480, 105)
-side.BackgroundColor3 = COLORS.Panel
-side.BorderSizePixel = 0
-side.Parent = main
-
-local sideCorner = Instance.new("UICorner")
-sideCorner.CornerRadius = UDim.new(0, 12)
-sideCorner.Parent = side
-
-local function makeLabel(text, y, height, size)
-    local label = Instance.new("TextLabel")
-    label.Size = UDim2.new(1, -28, 0, height)
-    label.Position = UDim2.fromOffset(14, y)
-    label.BackgroundTransparency = 1
-    label.Text = text
-    label.TextColor3 = COLORS.Text
-    label.Font = Enum.Font.GothamBold
-    label.TextSize = size or 16
-    label.TextWrapped = true
-    label.TextXAlignment = Enum.TextXAlignment.Left
-    label.Parent = side
-    return label
-end
-
-local statusLabel = makeLabel("READY  /  WHITE TO MOVE", 18, 30, 15)
-local suggestionLabel = makeLabel("BEST MOVE: Not calculated", 65, 55, 14)
-local depthLabel = makeLabel("DEPTH: -", 125, 25, 13)
-local nodesLabel = makeLabel("NODES: 0", 153, 25, 13)
-local historyLabel = makeLabel("MOVE HISTORY", 195, 25, 14)
-
-local historyText = Instance.new("TextLabel")
-historyText.Size = UDim2.new(1, -28, 0, 100)
-historyText.Position = UDim2.fromOffset(14, 224)
-historyText.BackgroundColor3 = COLORS.PanelLight
-historyText.TextColor3 = COLORS.Muted
-historyText.Font = Enum.Font.Code
-historyText.TextSize = 13
-historyText.TextWrapped = true
-historyText.TextYAlignment = Enum.TextYAlignment.Top
-historyText.TextXAlignment = Enum.TextXAlignment.Left
-historyText.Parent = side
-
-local function makeButton(text, y, callback)
-    local button = Instance.new("TextButton")
-    button.Size = UDim2.new(1, -28, 0, 38)
-    button.Position = UDim2.fromOffset(14, y)
-    button.BackgroundColor3 = COLORS.PurpleDark
-    button.TextColor3 = COLORS.Text
-    button.Text = text
-    button.Font = Enum.Font.GothamBold
-    button.TextSize = 13
-    button.BorderSizePixel = 0
-    button.Parent = side
-
-    local corner = Instance.new("UICorner")
-    corner.CornerRadius = UDim.new(0, 8)
-    corner.Parent = button
-
-    button.MouseButton1Click:Connect(callback)
-
-    return button
-end
-
---==================================================
--- AGGIORNAMENTO GRAFICA
---==================================================
-
-local function updateHistory()
-    local lines = {}
-
-    for i = math.max(1, #moveHistory - 7), #moveHistory do
-        table.insert(lines, moveHistory[i])
-    end
-
-    historyText.Text = table.concat(lines, "\n")
-end
-
-local function updateBoard()
-    for y = 1, 8 do
-        for x = 1, 8 do
-            local button = squares[y][x]
-            local piece = board[y][x]
-
-            button.Text = ""
-
-            if piece then
-                button.Text = SYMBOLS[piece.c][piece.p]
-                button.TextColor3 =
-                    piece.c == "w"
-                    and Color3.fromRGB(255, 255, 255)
-                    or Color3.fromRGB(35, 29, 49)
-            end
-
-            local baseColor =
-                ((x + y) % 2 == 0)
-                and COLORS.LightSquare
-                or COLORS.DarkSquare
-
-            button.BackgroundColor3 = baseColor
-
-            if selected and selected.x == x and selected.y == y then
-                button.BackgroundColor3 = COLORS.Selected
-            else
-                for _, move in ipairs(legalTargets) do
-                    if move.x2 == x and move.y2 == y then
-                        button.BackgroundColor3 = COLORS.Move
-                    end
-                end
+            if selected and selected.x==x and selected.y==y then
+                button.BackgroundColor3=COLORS.orange
             end
         end
     end
 
-    statusLabel.Text = gameOver and "GAME OVER" or
-        (turn == "w" and "WHITE TO MOVE" or "BLACK TO MOVE")
+    status.Text=turn=="w" and "WHITE TO MOVE" or "BLACK TO MOVE"
 end
 
---==================================================
--- MOSSE E CRONOLOGIA
---==================================================
+local function makeButton(text,y,callback)
+    local b=Instance.new("TextButton")
+    b.Position=UDim2.fromOffset(14,y)
+    b.Size=UDim2.new(1,-28,0,34)
+    b.BackgroundColor3=COLORS.purple
+    b.Text=text
+    b.TextColor3=COLORS.white
+    b.Font=Enum.Font.GothamBold
+    b.TextSize=12
+    b.BorderSizePixel=0
+    b.Parent=panel
 
-local function finishTurn(move)
-    local movingPiece = board[move.y1][move.x1]
-    local notation =
-        squareName(move.x1, move.y1)
-        .. " → "
-        .. squareName(move.x2, move.y2)
+    local c=Instance.new("UICorner")
+    c.CornerRadius=UDim.new(0,7)
+    c.Parent=b
 
-    table.insert(history, {
-        board = cloneBoard(board),
-        turn = turn,
-        moveCount = #moveHistory,
+    b.MouseButton1Click:Connect(callback)
+    return b
+end
+
+local function play(m)
+    table.insert(history,{
+        board=clone(board),
+        turn=turn,
+        logCount=#moveLog
     })
 
-    board = applyMove(board, move)
+    local from=string.char(96+m.x1)..(9-m.y1)
+    local to=string.char(96+m.x2)..(9-m.y2)
 
-    table.insert(moveHistory, notation)
+    board=apply(board,m)
+    table.insert(moveLog,from.."-"..to)
 
-    turn = turn == "w" and "b" or "w"
-    selected = nil
-    legalTargets = {}
-    bestSuggestion = nil
-
-    local moves = legalMoves(board, turn)
-
-    if #moves == 0 then
-        gameOver = true
-
-        if inCheck(board, turn) then
-            statusLabel.Text = "CHECKMATE"
-        else
-            statusLabel.Text = "STALEMATE"
-        end
-    end
-
-    updateHistory()
-    updateBoard()
-    suggestionLabel.Text = "BEST MOVE: Not calculated"
+    turn=other(turn)
+    selected=nil
+    suggestion=nil
+    arrow.Visible=false
+    moveLabel.Text="MOSSA CONSIGLIATA: -"
+    redraw()
 end
 
-local function selectSquare(x, y)
-    if thinking or gameOver then
-        return
-    end
-
-    local piece = board[y][x]
+local function clickSquare(x,y)
+    if busy then return end
 
     if selected then
-        for _, move in ipairs(legalTargets) do
-            if move.x2 == x and move.y2 == y then
-                finishTurn(move)
+        local options=legal(board,turn)
+        for _,m in ipairs(options) do
+            if m.x1==selected.x and m.y1==selected.y
+                and m.x2==x and m.y2==y then
+                play(m)
                 return
             end
         end
     end
 
-    if piece and piece.c == turn then
-        selected = {x = x, y = y}
-        legalTargets = movesFrom(board, x, y, turn)
+    local p=board[y][x]
+    if p and p.c==turn then
+        selected={x=x,y=y}
     else
-        selected = nil
-        legalTargets = {}
+        selected=nil
     end
 
-    updateBoard()
+    redraw()
 end
 
-for y = 1, 8 do
-    for x = 1, 8 do
-        squares[y][x].MouseButton1Click:Connect(function()
-            selectSquare(x, y)
+for y=1,8 do
+    squares[y]={}
+    for x=1,8 do
+        local b=Instance.new("TextButton")
+        b.LayoutOrder=(y-1)*8+x
+        b.BackgroundColor3=((x+y)%2==0) and COLORS.light or COLORS.dark
+        b.TextColor3=COLORS.white
+        b.TextSize=28
+        b.Font=Enum.Font.Gotham
+        b.BorderSizePixel=0
+        b.Parent=boardFrame
+        squares[y][x]=b
+
+        b.MouseButton1Click:Connect(function()
+            clickSquare(x,y)
         end)
     end
 end
 
---==================================================
--- PULSANTI
---==================================================
+-- Pulsanti sotto la scacchiera
 
-makeButton("ANALYZE BEST MOVE", 337, function()
-    if thinking or gameOver then
-        return
-    end
+makeButton("ANALIZZA POSIZIONE",470,function()
+    if busy then return end
 
-    statusLabel.Text = "ANALYZING..."
+    busy=true
+    status.Text="ANALISI IN CORSO..."
+    nodes=0
 
     task.spawn(function()
-        local move, depth = calculateBestMove()
+        local _,m=search(clone(board),3,-math.huge,math.huge,turn)
+        suggestion=m
 
-        if move then
-            suggestionLabel.Text =
-                "BEST MOVE: "
-                .. squareName(move.x1, move.y1)
-                .. " → "
-                .. squareName(move.x2, move.y2)
+        if m then
+            local from=string.char(96+m.x1)..(9-m.y1)
+            local to=string.char(96+m.x2)..(9-m.y2)
 
-            depthLabel.Text = "DEPTH: " .. tostring(depth)
-            nodesLabel.Text = "NODES: " .. tostring(nodes)
+            moveLabel.Text="MIGLIORE: "..from.." → "..to
+            drawArrow(m)
         else
-            suggestionLabel.Text = "BEST MOVE: None"
+            moveLabel.Text="NESSUNA MOSSA LEGALE"
         end
 
-        updateBoard()
+        nodesLabel.Text="NODI ANALIZZATI: "..nodes
+        busy=false
+        redraw()
     end)
 end)
 
-makeButton("PLAY SUGGESTION", 382, function()
-    if thinking or not bestSuggestion or gameOver then
-        return
+makeButton("ESEGUI SUGGERIMENTO",510,function()
+    if suggestion and not busy then
+        local m=suggestion
+        for _,legalMove in ipairs(legal(board,turn)) do
+            if legalMove.x1==m.x1 and legalMove.y1==m.y1
+                and legalMove.x2==m.x2 and legalMove.y2==m.y2 then
+                play(legalMove)
+                return
+            end
+        end
     end
-
-    finishTurn(bestSuggestion)
 end)
 
-makeButton("UNDO LAST MOVE", 427, function()
-    if thinking or #history == 0 then
-        return
+makeButton("ANNULLA ULTIMA MOSSA",550,function()
+    if busy or #history==0 then return end
+
+    local previous=table.remove(history)
+    board=previous.board
+    turn=previous.turn
+
+    while #moveLog>previous.logCount do
+        table.remove(moveLog)
     end
 
-    local previous = table.remove(history)
-
-    board = previous.board
-    turn = previous.turn
-
-    while #moveHistory > previous.moveCount do
-        table.remove(moveHistory)
-    end
-
-    selected = nil
-    legalTargets = {}
-    gameOver = false
-    bestSuggestion = nil
-
-    updateHistory()
-    updateBoard()
-
-    suggestionLabel.Text = "BEST MOVE: Not calculated"
+    selected=nil
+    suggestion=nil
+    arrow.Visible=false
+    redraw()
 end)
 
-makeButton("RESET GAME", 472, function()
-    if thinking then
-        return
-    end
-
-    board = initialBoard()
-    turn = "w"
-    selected = nil
-    legalTargets = {}
-    history = {}
-    moveHistory = {}
-    gameOver = false
-    bestSuggestion = nil
-
-    updateHistory()
-    updateBoard()
-
-    suggestionLabel.Text = "BEST MOVE: Not calculated"
-    depthLabel.Text = "DEPTH: -"
-    nodesLabel.Text = "NODES: 0"
+makeButton("RESET PARTITA",590,function()
+    if busy then return end
+    resetBoard()
+    arrow.Visible=false
+    moveLabel.Text="MOSSA CONSIGLIATA: -"
+    nodesLabel.Text="NODI ANALIZZATI: 0"
+    redraw()
 end)
 
---==================================================
--- AVVIO
---==================================================
-
-updateBoard()
-updateHistory()
-
-print("ChessMaster AI V4 loaded successfully.")
+redraw()
+print("ChessMaster RoChess V5 loaded.")
